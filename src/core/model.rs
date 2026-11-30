@@ -1,7 +1,6 @@
 use std::fmt;
 use std::path::PathBuf;
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct Track {
     pub id: i64,
@@ -68,6 +67,45 @@ impl fmt::Display for RepeatMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortMode {
+    Artist,
+    Title,
+    Plays,
+    Recent,
+}
+
+impl SortMode {
+    pub fn from_name(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "title" => Self::Title,
+            "plays" | "mostplayed" => Self::Plays,
+            "recent" | "newest" => Self::Recent,
+            _ => Self::Artist,
+        }
+    }
+
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::Artist => Self::Title,
+            Self::Title => Self::Plays,
+            Self::Plays => Self::Recent,
+            Self::Recent => Self::Artist,
+        }
+    }
+}
+
+impl fmt::Display for SortMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Artist => write!(f, "Artist"),
+            Self::Title => write!(f, "Title"),
+            Self::Plays => write!(f, "Plays"),
+            Self::Recent => write!(f, "Recent"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaybackState {
     pub current_track_id: Option<i64>,
@@ -80,6 +118,7 @@ pub struct PlaybackState {
     pub visualizer_mode: String,
     pub active_tab: String,
     pub last_playlist_id: Option<i64>,
+    pub sort_mode: String,
 }
 
 impl Default for PlaybackState {
@@ -95,6 +134,7 @@ impl Default for PlaybackState {
             visualizer_mode: String::from("Off"),
             active_tab: String::from("Library"),
             last_playlist_id: None,
+            sort_mode: String::from("Artist"),
         }
     }
 }

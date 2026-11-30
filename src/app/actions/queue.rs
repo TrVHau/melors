@@ -32,6 +32,22 @@ impl App {
         Ok(true)
     }
 
+    pub fn enqueue_tracks_batch(&mut self, track_ids: &[i64]) -> Result<usize> {
+        let mut seen: HashSet<i64> = self.session.queue.iter().copied().collect();
+        let mut added = 0usize;
+        for &track_id in track_ids {
+            if self.track_by_id(track_id).is_some() && seen.insert(track_id) {
+                self.session.queue.push(track_id);
+                added += 1;
+            }
+        }
+        if added > 0 {
+            self.clear_active_playlist_context();
+            self.persist_queue()?;
+        }
+        Ok(added)
+    }
+
     pub fn enqueue_next_track(&mut self, track_id: i64) -> Result<bool> {
         if self.track_by_id(track_id).is_none() {
             return Ok(false);
@@ -47,7 +63,6 @@ impl App {
         Ok(true)
     }
 
-    #[allow(dead_code)]
     pub fn remove_from_queue_at(&mut self, index: usize) -> Result<Option<i64>> {
         if index >= self.session.queue.len() {
             return Ok(None);
@@ -67,7 +82,6 @@ impl App {
         Ok(Some(removed_id))
     }
 
-    #[allow(dead_code)]
     pub fn move_queue_item(&mut self, from_idx: usize, to_idx: usize) -> Result<bool> {
         if !swap_queue_items(&mut self.session.queue, from_idx, to_idx) {
             return Ok(false);
@@ -78,7 +92,6 @@ impl App {
         Ok(true)
     }
 
-    #[allow(dead_code)]
     pub fn clear_queue(&mut self) -> Result<()> {
         self.clear_active_playlist_context();
         if let Some(current_id) = self.session.playback_state.current_track_id
@@ -92,7 +105,6 @@ impl App {
         Ok(())
     }
 
-    #[allow(dead_code)]
     pub fn play_track_in_context(
         &mut self,
         track_id: i64,

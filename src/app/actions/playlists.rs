@@ -177,19 +177,6 @@ impl App {
         }
     }
 
-    #[allow(dead_code)]
-    pub fn list_playlists_action(&self) -> Result<Vec<crate::services::storage::Playlist>> {
-        Ok(self.session.playlists.clone())
-    }
-
-    #[allow(dead_code)]
-    pub fn list_playlist_items_action(
-        &self,
-        playlist_id: i64,
-    ) -> Result<Vec<crate::services::storage::PlaylistItem>> {
-        Ok(self.playlist_items(playlist_id).to_vec())
-    }
-
     pub fn add_playlist_item_action(
         &mut self,
         playlist_id: i64,
@@ -330,13 +317,11 @@ mod tests {
         let items = vec![
             PlaylistItem {
                 track_id: None,
-                original_path: Some(String::from("/tmp/missing.mp3")),
                 is_missing: true,
                 order_index: 0,
             },
             PlaylistItem {
                 track_id: Some(42),
-                original_path: Some(String::from("/tmp/42.mp3")),
                 is_missing: false,
                 order_index: 1,
             },
@@ -350,7 +335,6 @@ mod tests {
     fn resolve_playable_track_id_returns_none_when_no_valid_track() {
         let items = vec![PlaylistItem {
             track_id: Some(9),
-            original_path: Some(String::from("/tmp/9.mp3")),
             is_missing: false,
             order_index: 0,
         }];
@@ -364,13 +348,11 @@ mod tests {
         let items = vec![
             PlaylistItem {
                 track_id: Some(1),
-                original_path: Some(String::from("/tmp/1.mp3")),
                 is_missing: false,
                 order_index: 0,
             },
             PlaylistItem {
                 track_id: Some(2),
-                original_path: Some(String::from("/tmp/2.mp3")),
                 is_missing: false,
                 order_index: 1,
             },

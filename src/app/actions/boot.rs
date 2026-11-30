@@ -10,7 +10,11 @@ impl App {
 
         // Boot-time scan keeps DB consistent with file system before UI starts.
         let known_mtimes = storage.load_track_mtimes()?;
-        let scan = scan_music_dir_with_known_mtimes(&config.music_dir, &known_mtimes)?;
+        let scan = scan_music_dir_with_known_mtimes(
+            &config.music_dir,
+            &known_mtimes,
+            config.parse_filename_metadata,
+        )?;
         storage.upsert_tracks(&scan.upserts)?;
         let _removed = storage.prune_missing_tracks(&scan.seen_paths)?;
 
@@ -61,6 +65,8 @@ impl App {
             scan_pending_dirty_paths: HashSet::new(),
             scan_generation: 0,
             scan_last_completed_generation: 0,
+            sleep_deadline: None,
+            sleep_duration_mins: 0,
         };
 
         app.normalize_queue()?;
@@ -96,6 +102,7 @@ impl App {
 
     fn spawn_scan_worker(&mut self, full_scan: bool, dirty_paths: HashSet<String>) {
         let music_dir = self.config.music_dir.clone();
+        let parse_filename_metadata = self.config.parse_filename_metadata;
         let known_mtimes: HashMap<String, i64> = self
             .session
             .tracks
@@ -105,9 +112,14 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let result = if full_scan || dirty_paths.is_empty() {
-                scan_music_dir_with_known_mtimes(&music_dir, &known_mtimes)
+                scan_music_dir_with_known_mtimes(&music_dir, &known_mtimes, parse_filename_metadata)
             } else {
-                scan_dirty_paths(&music_dir, &dirty_paths, &known_mtimes)
+                scan_dirty_paths(
+                    &music_dir,
+                    &dirty_paths,
+                    &known_mtimes,
+                    parse_filename_metadata,
+                )
             }
             .map_err(|e| e.to_string());
             let _ = tx.send(result);

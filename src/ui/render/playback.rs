@@ -58,11 +58,12 @@ impl UiState {
     }
 
     pub(super) fn draw_player_dock(&self, f: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
-        let panel_bg = self.theme_playback_panel_bg_color();
+        let t = self.theme();
+        let panel_bg = t.playback_panel_bg;
         let inner = if area.height >= 3 {
             let block = Block::default()
                 .borders(Borders::TOP)
-                .border_style(Style::default().fg(self.theme_dim_color()))
+                .border_style(Style::default().fg(t.dim))
                 .style(Style::default().bg(panel_bg));
             let inner = block.inner(area);
             f.render_widget(block, area);
@@ -112,41 +113,40 @@ impl UiState {
         if app.playback_state().shuffle_enabled {
             flags.push(String::from("Shuf"));
         }
+        if let Some(secs) = app.sleep_remaining_secs() {
+            if secs >= 60 {
+                flags.push(format!("Sleep {}m", (secs + 59) / 60));
+            } else {
+                flags.push(format!("Sleep {secs}s"));
+            }
+        }
         if app.is_muted() {
             flags.push(format!("Vol {}% [MUTE]", app.volume_percent()));
         } else {
             flags.push(format!("Vol {}%", app.volume_percent()));
         }
         let right_text = format!("{} ", flags.join(" · "));
-
-        let total_w = area.width as usize;
-        let right_w = unicode_width::UnicodeWidthStr::width(right_text.as_str());
-        let max_left = total_w.saturating_sub(right_w + 1);
-        let left_fit = Self::truncate_text(&left_text, max_left);
-        let pad = total_w
-            .saturating_sub(unicode_width::UnicodeWidthStr::width(left_fit.as_str()) + right_w);
-
+        let t = self.theme();
         let title_color = if app.is_actively_playing() {
-            self.theme_now_playing_row_color()
+            t.now_playing_row
         } else {
-            self.theme_title_color()
+            t.title
         };
 
-        let line = Line::from(vec![
-            Span::styled(
-                left_fit,
-                Style::default()
-                    .fg(title_color)
-                    .bg(bg)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(" ".repeat(pad), Style::default().bg(bg)),
-            Span::styled(
+        Self::draw_split_line(
+            f,
+            area,
+            bg,
+            &left_text,
+            Style::default()
+                .fg(title_color)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+            vec![Span::styled(
                 right_text,
-                Style::default().fg(self.theme_muted_color()).bg(bg),
-            ),
-        ]);
-        f.render_widget(Paragraph::new(line).style(Style::default().bg(bg)), area);
+                Style::default().fg(t.muted).bg(bg),
+            )],
+        );
     }
 
     fn draw_dock_progress_line(
@@ -184,21 +184,13 @@ impl UiState {
         let filled = filled.min(bar_w);
         let empty = bar_w.saturating_sub(filled);
 
+        let t = self.theme();
         let line = Line::from(vec![
             Span::styled(" ", Style::default().bg(bg)),
-            Span::styled(
-                "━".repeat(filled),
-                Style::default().fg(self.theme_progress_color()).bg(bg),
-            ),
-            Span::styled(
-                "─".repeat(empty),
-                Style::default().fg(self.theme_dim_color()).bg(bg),
-            ),
+            Span::styled("━".repeat(filled), Style::default().fg(t.progress).bg(bg)),
+            Span::styled("─".repeat(empty), Style::default().fg(t.dim).bg(bg)),
             Span::styled(" ", Style::default().bg(bg)),
-            Span::styled(
-                time_label,
-                Style::default().fg(self.theme_status_color()).bg(bg),
-            ),
+            Span::styled(time_label, Style::default().fg(t.status).bg(bg)),
         ]);
         f.render_widget(Paragraph::new(line).style(Style::default().bg(bg)), area);
     }
@@ -208,21 +200,29 @@ impl UiState {
         if area.width < 20 || area.height < 6 {
             return;
         }
+        let t = self.theme();
         let popup_width = 68u16.min(area.width.saturating_sub(2));
         let popup_height = 6u16.min(area.height);
-        let x = area.x + area.width.saturating_sub(popup_width) / 2;
-        let y = area.y + area.height.saturating_sub(popup_height) / 2;
-        let popup_area = Rect::new(x, y, popup_width, popup_height);
-        let popup_bg = self.theme_modal_bg_color();
-        let active_color = self.theme_popup_active_color();
-        let inactive_color = self.theme_popup_inactive_color();
+        let popup_bg = t.modal_bg;
         let value_max_w = (popup_width as usize).saturating_sub(12).max(8);
+        let value_style = Style::default().fg(t.status).bg(popup_bg);
+        let label_style = |is_active: bool| {
+            if is_active {
+                Style::default()
+                    .fg(t.popup_active)
+                    .bg(popup_bg)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(t.popup_inactive).bg(popup_bg)
+            }
+        };
 
         let field_names = ["Title ", "Artist", "Album "];
         let mut lines: Vec<Line<'_>> = (0..3)
             .map(|i| {
-                let prefix = if self.edit_tag_field == i { "> " } else { "  " };
-                let value_display = if self.edit_tag_field == i {
+                let is_active = self.edit_tag_field == i;
+                let prefix = if is_active { "> " } else { "  " };
+                let value_display = if is_active {
                     let full = crate::ui::input::text::format_with_cursor(
                         &self.edit_tag_inputs[i],
                         self.edit_tag_cursors[i],
@@ -239,24 +239,15 @@ impl UiState {
                 Line::from(vec![
                     Span::styled(
                         format!("{}{}: ", prefix, field_names[i]),
-                        if self.edit_tag_field == i {
-                            Style::default()
-                                .fg(active_color)
-                                .bg(popup_bg)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(inactive_color).bg(popup_bg)
-                        },
+                        label_style(is_active),
                     ),
-                    Span::styled(
-                        value_display,
-                        Style::default().fg(self.theme_status_color()).bg(popup_bg),
-                    ),
+                    Span::styled(value_display, value_style),
                 ])
             })
             .collect();
 
-        let rename_prefix = if self.edit_tag_field == 3 { "> " } else { "  " };
+        let rename_active = self.edit_tag_field == 3;
+        let rename_prefix = if rename_active { "> " } else { "  " };
         let rename_label = if self.edit_tag_rename_file {
             "[x] Rename file to Artist - Title"
         } else {
@@ -265,39 +256,23 @@ impl UiState {
         lines.push(Line::from(vec![
             Span::styled(
                 format!("{}File  : ", rename_prefix),
-                if self.edit_tag_field == 3 {
-                    Style::default()
-                        .fg(active_color)
-                        .bg(popup_bg)
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(inactive_color).bg(popup_bg)
-                },
+                label_style(rename_active),
             ),
-            Span::styled(
-                Self::truncate_text(rename_label, value_max_w),
-                Style::default().fg(self.theme_status_color()).bg(popup_bg),
-            ),
+            Span::styled(Self::truncate_text(rename_label, value_max_w), value_style),
         ]));
 
-        let hint = Self::truncate_text(
-            " [Tab] field · [Space] rename · [Enter] save · [Esc] cancel ",
-            popup_width.saturating_sub(2) as usize,
+        Self::draw_modal_popup(
+            f,
+            ModalSpec {
+                width: popup_width,
+                height: popup_height,
+                title: " Edit Tags ",
+                hint: " [Tab] field · [Space] rename · [Enter] save · [Esc] cancel ",
+                bg: popup_bg,
+                border: t.popup_border,
+            },
+            lines,
         );
-
-        let paragraph = Paragraph::new(lines)
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title(" Edit Tags ")
-                    .title_bottom(hint)
-                    .style(Style::default().bg(popup_bg))
-                    .border_style(Style::default().fg(self.theme_popup_border_color())),
-            )
-            .style(Style::default().bg(popup_bg));
-
-        f.render_widget(Clear, popup_area);
-        f.render_widget(paragraph, popup_area);
     }
 
     fn fit_input_around_cursor(
@@ -337,12 +312,13 @@ impl UiState {
             return;
         }
 
-        let popup_bg = self.theme_modal_bg_color();
+        let t = self.theme();
+        let popup_bg = t.modal_bg;
         let section_style = Style::default()
-            .fg(self.theme_popup_active_color())
+            .fg(t.popup_active)
             .bg(popup_bg)
             .add_modifier(Modifier::BOLD);
-        let text_style = Style::default().fg(self.theme_status_color()).bg(popup_bg);
+        let text_style = Style::default().fg(t.status).bg(popup_bg);
 
         let lines = vec![
             Line::from(Span::styled("Tabs & Navigation", section_style)),
@@ -381,11 +357,11 @@ impl UiState {
                 text_style,
             )),
             Line::from(Span::styled(
-                "  w / W           Add to queue / Play next        a      Add to playlist",
+                "  w / W / A       Queue track / Play next / Queue all visible",
                 text_style,
             )),
             Line::from(Span::styled(
-                "  t / r           Edit tags / Rescan library",
+                "  o / t / a / r   Sort / Edit tags / Add playlist / Rescan",
                 text_style,
             )),
             Line::from(Span::styled(
@@ -398,7 +374,7 @@ impl UiState {
             )),
             Line::from(Span::styled("Appearance & Focus", section_style)),
             Line::from(Span::styled(
-                "  z               Toggle Zen / Focus mode",
+                "  z / S           Toggle Zen mode (.lrc lyrics) / Sleep timer",
                 text_style,
             )),
             Line::from(Span::styled(
@@ -413,33 +389,29 @@ impl UiState {
 
         let popup_width = 76u16.min(area.width.saturating_sub(4));
         let popup_height = (lines.len() as u16 + 2).min(area.height.saturating_sub(2));
-        let x = area.x + area.width.saturating_sub(popup_width) / 2;
-        let y = area.y + area.height.saturating_sub(popup_height) / 2;
-        let popup_area = Rect::new(x, y, popup_width, popup_height);
-
-        let paragraph = Paragraph::new(lines)
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title(" Keybindings Help ")
-                    .title_bottom(" [? / Esc / Enter] close ")
-                    .style(Style::default().bg(popup_bg))
-                    .border_style(Style::default().fg(self.theme_popup_border_color())),
-            )
-            .style(Style::default().bg(popup_bg));
-
-        f.render_widget(Clear, popup_area);
-        f.render_widget(paragraph, popup_area);
+        Self::draw_modal_popup(
+            f,
+            ModalSpec {
+                width: popup_width,
+                height: popup_height,
+                title: " Keybindings Help ",
+                hint: " [? / Esc / Enter] close ",
+                bg: popup_bg,
+                border: t.popup_border,
+            },
+            lines,
+        );
     }
 
     pub(super) fn draw_statusbar(&self, f: &mut ratatui::Frame<'_>, area: Rect) {
+        let t = self.theme();
         let fg = if self.mode == InputMode::Search && self.search_warning.is_some() {
-            self.theme_modal_warning_color()
+            t.modal_warning
         } else {
-            self.theme_status_color()
+            t.status
         };
-        let p = Paragraph::new(self.statusbar_text())
-            .style(Style::default().fg(fg).bg(self.theme_panel_alt_bg_color()));
+        let p =
+            Paragraph::new(self.statusbar_text()).style(Style::default().fg(fg).bg(t.panel_alt_bg));
         f.render_widget(p, area);
     }
 

@@ -9,8 +9,6 @@ pub struct Playlist {
 #[derive(Debug, Clone)]
 pub struct PlaylistItem {
     pub track_id: Option<i64>,
-    #[allow(dead_code)]
-    pub original_path: Option<String>,
     pub is_missing: bool,
     pub order_index: i64,
 }
@@ -137,10 +135,10 @@ impl Storage {
         Ok(())
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn load_playlist_items(&self, playlist_id: i64) -> Result<Vec<PlaylistItem>> {
         let mut stmt = self.conn.prepare(
-            "SELECT track_id, original_path, is_missing, order_index
+            "SELECT track_id, is_missing, order_index
              FROM playlist_items
              WHERE playlist_id=?1
              ORDER BY order_index ASC",
@@ -148,9 +146,8 @@ impl Storage {
         let rows = stmt.query_map(params![playlist_id], |row| {
             Ok(PlaylistItem {
                 track_id: row.get(0)?,
-                original_path: row.get(1)?,
-                is_missing: row.get::<_, i64>(2)? != 0,
-                order_index: row.get(3)?,
+                is_missing: row.get::<_, i64>(1)? != 0,
+                order_index: row.get(2)?,
             })
         })?;
 
@@ -163,7 +160,7 @@ impl Storage {
 
     pub fn load_all_playlist_items(&self) -> Result<HashMap<i64, Vec<PlaylistItem>>> {
         let mut stmt = self.conn.prepare(
-            "SELECT playlist_id, track_id, original_path, is_missing, order_index
+            "SELECT playlist_id, track_id, is_missing, order_index
              FROM playlist_items
              ORDER BY playlist_id ASC, order_index ASC",
         )?;
@@ -171,9 +168,8 @@ impl Storage {
             let playlist_id: i64 = row.get(0)?;
             let item = PlaylistItem {
                 track_id: row.get(1)?,
-                original_path: row.get(2)?,
-                is_missing: row.get::<_, i64>(3)? != 0,
-                order_index: row.get(4)?,
+                is_missing: row.get::<_, i64>(2)? != 0,
+                order_index: row.get(3)?,
             };
             Ok((playlist_id, item))
         })?;

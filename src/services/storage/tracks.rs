@@ -146,7 +146,6 @@ impl Storage {
         Ok(out)
     }
 
-    #[allow(dead_code)]
     pub fn search_track_ids_with_filters(
         &self,
         artist: Option<&str>,

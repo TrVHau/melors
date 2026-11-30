@@ -9,7 +9,9 @@ This file documents the keymap currently implemented in `src/ui/input/*`.
 
 ## Global (`all browsing tabs`)
 
-- `z`: toggle Zen / Focus mode (`z` or `Esc` to exit)
+- `z`: toggle Zen / Focus mode (`z` or `Esc` to exit; auto-loads sibling `.lrc` synced lyrics when present)
+- `S`: cycle Sleep Timer (`Off -> 15m -> 30m -> 45m -> 60m -> Off`)
+- `o`: cycle library sort (`Artist -> Title -> Plays -> Recent`)
 - `v` or `Alt+0..3`: cycle or select visualizer (`Off` / `Spectrum` / `Clock` / `CMatrix`)
 - `T` or `Alt+T`: cycle theme (`Neon -> Forest -> Ocean -> Rose -> Cyber -> Lava -> Aurora -> Candy -> Prism -> Scanline`)
 - `?`: toggle keybindings help popup
@@ -46,8 +48,8 @@ This file documents the keymap currently implemented in `src/ui/input/*`.
 - `r` / `R`: rescan music folder (`R` also works inside Playlists tab)
 - `f`: toggle favorite on selected track
 - `a`: add selected/current track to a playlist (pre-selects last used playlist)
-- `w` / `W`: add selected track to end of queue / queue to play next
-- `t`: enter tag editor (includes optional file rename toggle on 4th field)
+- `w` / `W` / `A`: add selected track to end of queue / queue to play next / queue all visible tracks
+- `t`: enter tag editor (writes MP3/FLAC/OGG/WAV/M4A tags + optional file rename toggle on 4th field)
 
 ### Queue Tab
 

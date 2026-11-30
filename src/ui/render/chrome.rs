@@ -1,5 +1,14 @@
 use super::*;
 
+pub(super) struct ModalSpec<'a> {
+    pub width: u16,
+    pub height: u16,
+    pub title: &'a str,
+    pub hint: &'a str,
+    pub bg: Color,
+    pub border: Color,
+}
+
 impl UiState {
     pub fn draw(&mut self, f: &mut ratatui::Frame<'_>, app: &App) {
         let area = f.area();
@@ -63,7 +72,8 @@ impl UiState {
     }
 
     fn draw_zen_layout(&mut self, f: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
-        let bg = self.theme_panel_bg_color();
+        let t = self.theme();
+        let bg = t.panel_bg;
         let show_vis = self.visualizer_mode != VisualizerMode::Off && area.height >= 16;
 
         let mut constraints = vec![Constraint::Min(6)];
@@ -106,46 +116,88 @@ impl UiState {
         };
 
         let next_up = self.next_up_summary(app);
-        let content_lines = 5 + usize::from(!album.is_empty()) + usize::from(next_up.is_some());
+        let pos_ms = (app.playback_position_f32().max(0.0) * 1000.0).round() as i64;
+        let lyric_window = {
+            let track = app.current_track();
+            self.refresh_lyrics_for_track(track).map(|lyrics| {
+                let (prev, active, next) = lyrics.active_window(pos_ms);
+                (
+                    prev.map(ToOwned::to_owned),
+                    active.map(ToOwned::to_owned),
+                    next.map(ToOwned::to_owned),
+                )
+            })
+        };
+        let has_lyrics = lyric_window.is_some();
+        let content_lines = 5
+            + usize::from(!album.is_empty())
+            + usize::from(has_lyrics) * 4
+            + usize::from(next_up.is_some());
         let top_pad = inner_h.saturating_sub(content_lines) / 2;
         for _ in 0..top_pad {
             lines.push(Line::default());
         }
 
         let max_w = hero_area.width.saturating_sub(4) as usize;
-        lines.push(self.centered_line(hero_area.width, state_badge, self.theme_library_color()));
+        let styled_line = |text: String, color: Color, bold: bool| -> Line<'static> {
+            let mut style = Style::default().fg(color).bg(bg);
+            if bold {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            Line::from(Span::styled(text, style))
+        };
+
+        lines.push(styled_line(state_badge.to_string(), t.library, false));
         lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            self.center_text(hero_area.width, &Self::truncate_text(&title, max_w)),
-            Style::default()
-                .fg(self.theme_now_playing_row_color())
-                .bg(bg)
-                .add_modifier(Modifier::BOLD),
-        )));
+        lines.push(styled_line(
+            Self::truncate_text(&title, max_w),
+            t.now_playing_row,
+            true,
+        ));
         if !artist.is_empty() {
-            lines.push(self.centered_line(
-                hero_area.width,
-                &Self::truncate_text(&artist, max_w),
-                self.theme_title_color(),
+            lines.push(styled_line(
+                Self::truncate_text(&artist, max_w),
+                t.title,
+                false,
             ));
         }
         if !album.is_empty() {
-            lines.push(self.centered_line(
-                hero_area.width,
-                &Self::truncate_text(&album, max_w),
-                self.theme_muted_color(),
+            lines.push(styled_line(
+                Self::truncate_text(&album, max_w),
+                t.muted,
+                false,
+            ));
+        }
+        if let Some((prev_lyric, active_lyric, next_lyric)) = lyric_window {
+            lines.push(Line::default());
+            lines.push(styled_line(
+                Self::truncate_text(prev_lyric.as_deref().unwrap_or(""), max_w),
+                t.dim,
+                false,
+            ));
+            lines.push(styled_line(
+                Self::truncate_text(active_lyric.as_deref().unwrap_or("♪"), max_w),
+                t.header,
+                true,
+            ));
+            lines.push(styled_line(
+                Self::truncate_text(next_lyric.as_deref().unwrap_or(""), max_w),
+                t.muted,
+                false,
             ));
         }
         if let Some(next) = next_up {
             lines.push(Line::default());
-            lines.push(self.centered_line(
-                hero_area.width,
-                &Self::truncate_text(&next, max_w),
-                self.theme_muted_color(),
+            lines.push(styled_line(
+                Self::truncate_text(&next, max_w),
+                t.muted,
+                false,
             ));
         }
 
-        let hero = Paragraph::new(lines).style(Style::default().bg(bg));
+        let hero = Paragraph::new(lines)
+            .style(Style::default().bg(bg))
+            .alignment(Alignment::Center);
         f.render_widget(hero, hero_area);
 
         let mut next_idx = 1;
@@ -155,13 +207,6 @@ impl UiState {
         }
         self.draw_player_dock(f, sections[next_idx], app);
         self.draw_zen_statusbar(f, sections[next_idx + 1]);
-    }
-
-    fn center_text(&self, width: u16, text: &str) -> String {
-        let total = width as usize;
-        let len = unicode_width::UnicodeWidthStr::width(text);
-        let left_pad = total.saturating_sub(len) / 2;
-        format!("{}{}", " ".repeat(left_pad), text)
     }
 
     fn next_up_summary(&self, app: &App) -> Option<String> {
@@ -191,15 +236,12 @@ impl UiState {
     }
 
     fn draw_zen_statusbar(&self, f: &mut ratatui::Frame<'_>, area: Rect) {
+        let t = self.theme();
         let text = format!(
-            " {} | z Exit Zen · Space Play · n/p Next/Prev · v Visualizer · T Theme · ? Help ",
+            " {} | z Exit Zen · Space Play · n/p Next/Prev · v Vis · S Sleep · ? Help ",
             self.status
         );
-        let p = Paragraph::new(text).style(
-            Style::default()
-                .fg(self.theme_status_color())
-                .bg(self.theme_panel_alt_bg_color()),
-        );
+        let p = Paragraph::new(text).style(Style::default().fg(t.status).bg(t.panel_alt_bg));
         f.render_widget(p, area);
     }
 
@@ -212,10 +254,11 @@ impl UiState {
     }
 
     fn draw_topbar(&self, f: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
-        let bg = self.theme_panel_alt_bg_color();
-        let accent = self.theme_library_color();
-        let header_fg = self.theme_header_color();
-        let muted = self.theme_muted_color();
+        let t = self.theme();
+        let bg = t.panel_alt_bg;
+        let accent = t.library;
+        let header_fg = t.header;
+        let muted = t.muted;
 
         let tabs = if area.width < 66 {
             [
@@ -256,40 +299,91 @@ impl UiState {
         }
         right_spans.push(Span::styled(" ", Style::default().bg(bg)));
 
-        let right_width: usize = right_spans
-            .iter()
-            .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()))
-            .sum();
         let left_text = if self.mode == InputMode::Search {
             let query =
                 crate::ui::input::text::format_with_cursor(&self.search_input, self.search_cursor);
             format!(" melors · /{}", query)
         } else if let Some(playlist_name) = app.active_playlist_name() {
             format!(" melors · Playlist: {}", playlist_name)
+        } else if self.sort_mode != SortMode::Artist {
+            format!(
+                " melors · {} tracks · Sort: {}",
+                app.tracks().len(),
+                self.sort_mode
+            )
         } else {
             format!(" melors · {} tracks", app.tracks().len())
         };
 
+        Self::draw_split_line(
+            f,
+            area,
+            bg,
+            &left_text,
+            Style::default()
+                .fg(header_fg)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+            right_spans,
+        );
+    }
+
+    pub(super) fn draw_split_line(
+        f: &mut ratatui::Frame<'_>,
+        area: Rect,
+        bg: Color,
+        left_text: &str,
+        left_style: Style,
+        right_spans: Vec<Span<'static>>,
+    ) {
+        let right_width: usize = right_spans
+            .iter()
+            .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()))
+            .sum();
         let total_w = area.width as usize;
         let max_left = total_w.saturating_sub(right_width + 1);
-        let left_fit = Self::truncate_text(&left_text, max_left);
+        let left_fit = Self::truncate_text(left_text, max_left);
         let pad = total_w
             .saturating_sub(unicode_width::UnicodeWidthStr::width(left_fit.as_str()) + right_width);
 
         let mut spans = vec![
-            Span::styled(
-                left_fit,
-                Style::default()
-                    .fg(header_fg)
-                    .bg(bg)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(left_fit, left_style),
             Span::styled(" ".repeat(pad), Style::default().bg(bg)),
         ];
         spans.extend(right_spans);
+        f.render_widget(
+            Paragraph::new(Line::from(spans)).style(Style::default().bg(bg)),
+            area,
+        );
+    }
 
-        let p = Paragraph::new(Line::from(spans)).style(Style::default().bg(bg));
-        f.render_widget(p, area);
+    pub(super) fn draw_modal_popup(
+        f: &mut ratatui::Frame<'_>,
+        spec: ModalSpec<'_>,
+        lines: Vec<Line<'_>>,
+    ) {
+        let area = f.area();
+        let [row] = Layout::vertical([Constraint::Length(spec.height)])
+            .flex(Flex::Center)
+            .areas(area);
+        let [popup_area] = Layout::horizontal([Constraint::Length(spec.width)])
+            .flex(Flex::Center)
+            .areas(row);
+
+        let fitted_hint = Self::truncate_text(spec.hint, spec.width.saturating_sub(2) as usize);
+        let paragraph = Paragraph::new(lines)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(spec.title)
+                    .title_bottom(fitted_hint)
+                    .style(Style::default().bg(spec.bg))
+                    .border_style(Style::default().fg(spec.border)),
+            )
+            .style(Style::default().bg(spec.bg));
+
+        f.render_widget(Clear, popup_area);
+        f.render_widget(paragraph, popup_area);
     }
 
     pub(super) fn truncate_text(text: &str, max_cols: usize) -> String {

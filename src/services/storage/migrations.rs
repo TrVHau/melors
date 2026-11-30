@@ -43,6 +43,7 @@ impl Storage {
                 visualizer_mode TEXT NOT NULL DEFAULT 'Off',
                 active_tab TEXT NOT NULL DEFAULT 'Library',
                 last_playlist_id INTEGER,
+                sort_mode TEXT NOT NULL DEFAULT 'Artist',
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY(current_track_id) REFERENCES tracks(id)
             );
@@ -115,6 +116,10 @@ impl Storage {
         );
         let _ = self.conn.execute(
             "ALTER TABLE playback_state ADD COLUMN last_playlist_id INTEGER",
+            [],
+        );
+        let _ = self.conn.execute(
+            "ALTER TABLE playback_state ADD COLUMN sort_mode TEXT NOT NULL DEFAULT 'Artist'",
             [],
         );
         Ok(())

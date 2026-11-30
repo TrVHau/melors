@@ -17,6 +17,7 @@ use super::validate;
 pub(super) fn scan_entries(
     music_dir: &Path,
     known_mtimes: &HashMap<String, i64>,
+    parse_filename_metadata: bool,
 ) -> Result<ScanResult> {
     let mut upserts = Vec::new();
     let mut seen_paths = HashSet::new();
@@ -48,7 +49,11 @@ pub(super) fn scan_entries(
             continue;
         }
 
-        upserts.push(build_track_input_with_mtime(canonical, mtime));
+        upserts.push(build_track_input_with_mtime(
+            canonical,
+            mtime,
+            parse_filename_metadata,
+        ));
     }
 
     Ok(ScanResult {
@@ -63,6 +68,7 @@ pub(super) fn scan_entries(
 pub(super) fn scan_dirty_entries(
     dirty_paths: &HashSet<String>,
     known_mtimes: &HashMap<String, i64>,
+    parse_filename_metadata: bool,
 ) -> Result<ScanResult> {
     let mut upserts = Vec::new();
     let mut seen_paths = HashSet::new();
@@ -89,7 +95,11 @@ pub(super) fn scan_dirty_entries(
                 };
 
                 if known_mtimes.get(&path_text).copied() != Some(mtime) {
-                    upserts.push(build_track_input_with_mtime(canonical, mtime));
+                    upserts.push(build_track_input_with_mtime(
+                        canonical,
+                        mtime,
+                        parse_filename_metadata,
+                    ));
                 }
             }
             Ok(_) => {
@@ -127,8 +137,12 @@ fn modified_unix_secs(path: &Path) -> Result<i64> {
     Ok(mtime)
 }
 
-fn build_track_input_with_mtime(path: PathBuf, mtime: i64) -> TrackInput {
-    let tag = metadata::read_metadata(&path);
+fn build_track_input_with_mtime(
+    path: PathBuf,
+    mtime: i64,
+    parse_filename_metadata: bool,
+) -> TrackInput {
+    let tag = metadata::read_metadata(&path, parse_filename_metadata);
     TrackInput {
         path,
         mtime,
@@ -142,7 +156,7 @@ fn build_track_input_with_mtime(path: PathBuf, mtime: i64) -> TrackInput {
 #[cfg(test)]
 fn build_track_input(path: PathBuf) -> std::result::Result<TrackInput, String> {
     let mtime = modified_unix_secs(&path).map_err(|e| e.to_string())?;
-    Ok(build_track_input_with_mtime(path, mtime))
+    Ok(build_track_input_with_mtime(path, mtime, true))
 }
 
 fn record_warning(warnings: &mut ScanWarningAggregate, path_text: &str, err: &str) {
@@ -207,7 +221,7 @@ mod tests {
         let track_path = dir.join("song.mp3");
         std::fs::write(&track_path, b"mp3-placeholder").expect("write temp file");
 
-        let first = scan_entries(&dir, &HashMap::new()).expect("initial scan");
+        let first = scan_entries(&dir, &HashMap::new(), true).expect("initial scan");
         assert_eq!(first.upserts.len(), 1);
         assert_eq!(first.seen_paths.len(), 1);
 
@@ -215,7 +229,7 @@ mod tests {
         let mut known_mtimes = HashMap::new();
         known_mtimes.insert(canonical_key.clone(), first.upserts[0].mtime);
 
-        let second = scan_entries(&dir, &known_mtimes).expect("incremental scan");
+        let second = scan_entries(&dir, &known_mtimes, true).expect("incremental scan");
         assert!(second.upserts.is_empty());
         assert!(second.seen_paths.contains(&canonical_key));
 
@@ -223,14 +237,14 @@ mod tests {
             canonical_key.clone(),
             first.upserts[0].mtime.saturating_sub(1),
         );
-        let third = scan_entries(&dir, &known_mtimes).expect("changed mtime scan");
+        let third = scan_entries(&dir, &known_mtimes, true).expect("changed mtime scan");
         assert_eq!(third.upserts.len(), 1);
 
         let missing_path = dir.join("deleted.mp3").to_string_lossy().to_string();
         let mut dirty = HashSet::new();
         dirty.insert(canonical_key);
         dirty.insert(missing_path.clone());
-        let dirty_res = scan_dirty_entries(&dirty, &known_mtimes).expect("dirty path scan");
+        let dirty_res = scan_dirty_entries(&dirty, &known_mtimes, true).expect("dirty path scan");
         assert!(!dirty_res.is_full_scan);
         assert_eq!(dirty_res.upserts.len(), 1);
         assert_eq!(dirty_res.removed_paths, vec![missing_path]);

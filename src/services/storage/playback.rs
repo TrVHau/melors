@@ -15,6 +15,7 @@ impl Storage {
                 visualizer_mode=?8,
                 active_tab=?9,
                 last_playlist_id=?10,
+                sort_mode=?11,
                 updated_at=CURRENT_TIMESTAMP
             WHERE id=1
             ",
@@ -29,6 +30,7 @@ impl Storage {
                 state.visualizer_mode,
                 state.active_tab,
                 state.last_playlist_id,
+                state.sort_mode,
             ],
         )?;
         Ok(())
@@ -48,7 +50,8 @@ impl Storage {
                        theme,
                        visualizer_mode,
                        active_tab,
-                       last_playlist_id
+                       last_playlist_id,
+                       sort_mode
                 FROM playback_state
                 WHERE id=1
                 ",
@@ -66,6 +69,7 @@ impl Storage {
                         visualizer_mode: row.get(7)?,
                         active_tab: row.get(8)?,
                         last_playlist_id: row.get(9)?,
+                        sort_mode: row.get(10)?,
                     })
                 },
             )
@@ -105,6 +109,7 @@ mod tests {
             visualizer_mode: String::from("Clock"),
             active_tab: String::from("Favorites"),
             last_playlist_id: Some(7),
+            sort_mode: String::from("Plays"),
         };
 
         storage.save_playback_state(&state).expect("save state");

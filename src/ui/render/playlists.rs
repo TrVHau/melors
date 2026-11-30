@@ -19,7 +19,8 @@ impl UiState {
         app: &App,
         playlists: &[crate::services::storage::Playlist],
     ) {
-        let bg = self.theme_panel_bg_color();
+        let t = self.theme();
+        let bg = t.panel_bg;
         let inner = Rect {
             x: area.x.saturating_add(1),
             y: area.y,
@@ -66,9 +67,9 @@ impl UiState {
             };
             let rule = "─".repeat(inner_w);
             let header_fg = if self.playlist_add_track_id.is_some() {
-                self.theme_library_color()
+                t.library
             } else {
-                self.theme_muted_color()
+                t.muted
             };
             let p = Paragraph::new(vec![
                 Line::from(Span::styled(
@@ -78,10 +79,7 @@ impl UiState {
                         .bg(bg)
                         .add_modifier(Modifier::BOLD),
                 )),
-                Line::from(Span::styled(
-                    rule,
-                    Style::default().fg(self.theme_dim_color()).bg(bg),
-                )),
+                Line::from(Span::styled(rule, Style::default().fg(t.dim).bg(bg))),
             ])
             .style(Style::default().bg(bg));
             f.render_widget(p, hdr);
@@ -100,9 +98,9 @@ impl UiState {
             viewport_height,
         );
 
-        let accent = self.theme_library_color();
-        let title_fg = self.theme_title_color();
-        let muted_fg = self.theme_muted_color();
+        let accent = t.library;
+        let title_fg = t.title;
+        let muted_fg = t.muted;
         let active_playlist_id = app.active_playlist_id();
 
         let items: Vec<ListItem<'_>> = (start..end)
@@ -208,11 +206,13 @@ impl UiState {
             f,
             area,
             app,
-            &track_ids,
-            &mut selected,
-            &mut scroll_offset,
-            true,
-            "Playlist is empty. Press a on any track to add songs here.",
+            super::lists::TrackTableSpec {
+                track_ids: &track_ids,
+                selected: &mut selected,
+                scroll_offset: &mut scroll_offset,
+                numbered: true,
+                empty_message: "Playlist is empty. Press a on any track to add songs here.",
+            },
         );
         self.playlist_item_selected = selected;
         self.playlist_item_scroll_offset = scroll_offset;
@@ -224,13 +224,8 @@ impl UiState {
             return;
         }
 
-        let popup_bg = self.theme_modal_bg_color();
+        let t = self.theme();
         let popup_width = 52u16.min(area.width.saturating_sub(4));
-        let popup_height = 5u16;
-        let x = area.x + area.width.saturating_sub(popup_width) / 2;
-        let y = area.y + area.height.saturating_sub(popup_height) / 2;
-        let popup_area = Rect::new(x, y, popup_width, popup_height);
-
         let (title, body, border_color, bottom_hint) = match self.playlist_modal_mode {
             PlaylistModalMode::CreatePlaylist => {
                 let formatted = crate::ui::input::text::format_with_cursor(
@@ -240,7 +235,7 @@ impl UiState {
                 (
                     " New Playlist ",
                     format!(" Name: {}", formatted),
-                    self.theme_popup_border_color(),
+                    t.popup_border,
                     " [Enter] create  [Esc] cancel ",
                 )
             }
@@ -252,7 +247,7 @@ impl UiState {
                 (
                     " Rename Playlist ",
                     format!(" Name: {}", formatted),
-                    self.theme_popup_border_color(),
+                    t.popup_border,
                     " [Enter] save  [Esc] cancel ",
                 )
             }
@@ -265,28 +260,27 @@ impl UiState {
                 (
                     " Delete Playlist ",
                     format!(" Delete \"{}\"?", name),
-                    self.theme_modal_warning_color(),
+                    t.modal_warning,
                     " [Enter / x] confirm  [Esc] cancel ",
                 )
             }
             PlaylistModalMode::BrowsePlaylists | PlaylistModalMode::BrowseItems => return,
         };
 
-        let p = Paragraph::new(Line::from(Span::styled(
-            body,
-            Style::default().fg(self.theme_title_color()).bg(popup_bg),
-        )))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(title)
-                .title_bottom(bottom_hint)
-                .style(Style::default().bg(popup_bg))
-                .border_style(Style::default().fg(border_color)),
-        )
-        .style(Style::default().bg(popup_bg));
-
-        f.render_widget(Clear, popup_area);
-        f.render_widget(p, popup_area);
+        Self::draw_modal_popup(
+            f,
+            ModalSpec {
+                width: popup_width,
+                height: 5,
+                title,
+                hint: bottom_hint,
+                bg: t.modal_bg,
+                border: border_color,
+            },
+            vec![Line::from(Span::styled(
+                body,
+                Style::default().fg(t.title).bg(t.modal_bg),
+            ))],
+        );
     }
 }

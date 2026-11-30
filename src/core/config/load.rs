@@ -27,16 +27,19 @@ pub(super) fn load_or_create() -> Result<Config> {
     };
 
     let music_dir = parsed.music_dir.unwrap_or(paths.default_music_dir);
+    let parse_filename_metadata = parsed.parse_filename_metadata.unwrap_or(true);
     let cfg = Config {
         music_dir,
         data_dir: paths.data_dir.clone(),
         cache_dir: paths.cache_dir,
         db_path: paths.data_dir.join("db.sqlite"),
+        parse_filename_metadata,
     };
 
     if !paths.config_path.exists() {
         let initial = ConfigFile {
             music_dir: Some(cfg.music_dir.clone()),
+            parse_filename_metadata: Some(cfg.parse_filename_metadata),
         };
         let toml_out = toml::to_string_pretty(&initial).context("failed to serialize config")?;
         fs::write(&paths.config_path, toml_out)

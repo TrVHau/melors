@@ -1,8 +1,4 @@
-#![allow(dead_code)]
-
 use super::*;
-use fuzzy_matcher::FuzzyMatcher;
-use fuzzy_matcher::skim::SkimMatcherV2;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StructuredSearchFilter {
@@ -65,7 +61,7 @@ impl App {
             return Ok(ranked.iter().map(|track| track.id).collect());
         }
 
-        let ranked_ids = rank_filtered_candidates_by_fuzzy(
+        let ranked_ids = crate::features::search::rank_track_ids_by_fuzzy(
             &self.search_matcher,
             &self.session.tracks,
             &self.session.track_index_by_id,
@@ -125,55 +121,10 @@ fn parse_favorite_value(raw: &str) -> Option<bool> {
     }
 }
 
-fn rank_filtered_candidates_by_fuzzy(
-    matcher: &SkimMatcherV2,
-    tracks: &[Track],
-    track_index_by_id: &HashMap<i64, usize>,
-    candidate_ids: &[i64],
-    keyword: &str,
-) -> Vec<i64> {
-    if keyword.trim().is_empty() {
-        return candidate_ids.to_vec();
-    }
-
-    let mut scored = Vec::new();
-
-    for track_id in candidate_ids {
-        let Some(track) = track_index_by_id
-            .get(track_id)
-            .and_then(|idx| tracks.get(*idx))
-        else {
-            continue;
-        };
-
-        let title_score = matcher.fuzzy_match(&track.title, keyword);
-        let artist_score = track
-            .artist
-            .as_deref()
-            .and_then(|artist| matcher.fuzzy_match(artist, keyword));
-        let album_score = track
-            .album
-            .as_deref()
-            .and_then(|album| matcher.fuzzy_match(album, keyword));
-
-        let score = title_score
-            .into_iter()
-            .chain(artist_score)
-            .chain(album_score)
-            .max();
-
-        if let Some(score) = score {
-            scored.push((*track_id, score));
-        }
-    }
-
-    scored.sort_by(|(id_a, score_a), (id_b, score_b)| score_b.cmp(score_a).then(id_a.cmp(id_b)));
-    scored.into_iter().map(|(track_id, _)| track_id).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fuzzy_matcher::skim::SkimMatcherV2;
     use std::path::PathBuf;
 
     fn track(id: i64, title: &str, artist: Option<&str>, album: Option<&str>) -> Track {
@@ -225,8 +176,9 @@ mod tests {
         let filtered = vec![1, 3];
         let matcher = SkimMatcherV2::default();
         let index = App::build_track_index(&tracks);
-        let ranked =
-            rank_filtered_candidates_by_fuzzy(&matcher, &tracks, &index, &filtered, "idio");
+        let ranked = crate::features::search::rank_track_ids_by_fuzzy(
+            &matcher, &tracks, &index, &filtered, "idio",
+        );
         assert_eq!(ranked, vec![3]);
     }
 }

@@ -10,4 +10,5 @@ mod mode;
 mod model;
 mod playlists;
 
+pub use crate::core::model::SortMode;
 pub use model::{ActiveTab, InputMode, PlaylistModalMode, UiState, UiTheme, VisualizerMode};

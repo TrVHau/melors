@@ -66,6 +66,83 @@ impl UiState {
         self.status = format!("Theme: {theme}");
     }
 
+    pub(super) fn apply_sleep_timer_cycle(&mut self, app: &mut App) {
+        self.status = match app.cycle_sleep_timer() {
+            Some(mins) => format!("Sleep timer: {mins}m"),
+            None => String::from("Sleep timer: Off"),
+        };
+    }
+
+    pub fn handle_mpris_command(
+        &mut self,
+        app: &mut App,
+        cmd: crate::services::mpris::MprisCommand,
+    ) -> Result<bool> {
+        use crate::services::mpris::MprisCommand;
+
+        match cmd {
+            MprisCommand::Play => {
+                app.play_or_resume()?;
+                self.status = String::from("Playing");
+            }
+            MprisCommand::Pause => {
+                app.pause_playback()?;
+                self.status = String::from("Paused");
+            }
+            MprisCommand::PlayPause => {
+                let paused = app.toggle_play_pause()?;
+                self.status = if paused {
+                    String::from("Paused")
+                } else {
+                    String::from("Playing")
+                };
+            }
+            MprisCommand::Stop => {
+                app.stop_playback()?;
+                self.status = String::from("Stopped");
+            }
+            MprisCommand::Next => {
+                app.next_track()?;
+                self.status = String::from("Next track");
+            }
+            MprisCommand::Previous => {
+                app.prev_track()?;
+                self.status = String::from("Previous track");
+            }
+            MprisCommand::SeekBySecs(delta) => {
+                app.seek(delta)?;
+                self.status = if delta >= 0 {
+                    format!("Seek +{delta}s")
+                } else {
+                    format!("Seek {delta}s")
+                };
+            }
+            MprisCommand::SetPositionSecs(pos) => {
+                app.seek_to_position(pos)?;
+            }
+            MprisCommand::SetRepeat(mode) => {
+                app.set_repeat_mode(mode)?;
+                self.status = format!("Repeat: {mode}");
+            }
+            MprisCommand::SetShuffle(enabled) => {
+                if app.playback_state().shuffle_enabled != enabled {
+                    let on = app.toggle_shuffle()?;
+                    self.status = if on {
+                        String::from("Shuffle: On")
+                    } else {
+                        String::from("Shuffle: Off")
+                    };
+                }
+            }
+            MprisCommand::SetVolumePercent(percent) => {
+                app.set_volume_percent(percent)?;
+                self.status = format!("Volume: {}%", app.volume_percent());
+            }
+            MprisCommand::Quit => return Ok(true),
+        }
+        Ok(false)
+    }
+
     fn handle_zen_key(&mut self, app: &mut App, key: KeyEvent) -> Result<bool> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if !ctrl {
@@ -88,6 +165,10 @@ impl UiState {
                 }
                 KeyCode::Char('T') => {
                     self.apply_next_theme(app);
+                    return Ok(false);
+                }
+                KeyCode::Char('S') => {
+                    self.apply_sleep_timer_cycle(app);
                     return Ok(false);
                 }
                 _ => {}

@@ -9,6 +9,30 @@ struct ColumnWidths {
     time: usize,
 }
 
+pub(super) struct TrackTableSpec<'a> {
+    pub track_ids: &'a [i64],
+    pub selected: &'a mut usize,
+    pub scroll_offset: &'a mut usize,
+    pub numbered: bool,
+    pub empty_message: &'a str,
+}
+
+struct RowPalette {
+    bg: Color,
+    accent: Color,
+    title_fg: Color,
+    muted_fg: Color,
+    playing_fg: Color,
+    fav_fg: Color,
+}
+
+struct RowFlags {
+    index: usize,
+    numbered: bool,
+    is_selected: bool,
+    is_playing: bool,
+}
+
 impl UiState {
     fn track_prefix_dims(numbered: bool, row_count: usize) -> (usize, usize) {
         if numbered {
@@ -84,11 +108,13 @@ impl UiState {
             f,
             area,
             app,
-            &ids,
-            &mut selected,
-            &mut scroll_offset,
-            false,
-            empty_msg,
+            TrackTableSpec {
+                track_ids: &ids,
+                selected: &mut selected,
+                scroll_offset: &mut scroll_offset,
+                numbered: false,
+                empty_message: empty_msg,
+            },
         );
 
         self.set_active_track_selection(selected);
@@ -107,30 +133,35 @@ impl UiState {
             f,
             area,
             app,
-            &ids,
-            &mut selected,
-            &mut scroll_offset,
-            true,
-            "Queue is empty. Press Enter or w on a track to queue it.",
+            TrackTableSpec {
+                track_ids: &ids,
+                selected: &mut selected,
+                scroll_offset: &mut scroll_offset,
+                numbered: true,
+                empty_message: "Queue is empty. Press Enter or w on a track to queue it.",
+            },
         );
 
         self.queue_selected = selected;
         self.queue_scroll_offset = scroll_offset;
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_track_table(
         &mut self,
         f: &mut ratatui::Frame<'_>,
         area: Rect,
         app: &App,
-        track_ids: &[i64],
-        selected: &mut usize,
-        scroll_offset: &mut usize,
-        numbered: bool,
-        empty_message: &str,
+        spec: TrackTableSpec<'_>,
     ) {
-        let bg = self.theme_panel_bg_color();
+        let TrackTableSpec {
+            track_ids,
+            selected,
+            scroll_offset,
+            numbered,
+            empty_message,
+        } = spec;
+        let t = self.theme();
+        let bg = t.panel_bg;
         let inner = Rect {
             x: area.x.saturating_add(1),
             y: area.y,
@@ -178,7 +209,7 @@ impl UiState {
             *scroll_offset = 0;
             let p = Paragraph::new(Line::from(Span::styled(
                 format!(" {}", empty_message),
-                Style::default().fg(self.theme_muted_color()).bg(bg),
+                Style::default().fg(t.muted).bg(bg),
             )))
             .style(Style::default().bg(bg));
             f.render_widget(p, list_area);
@@ -194,34 +225,27 @@ impl UiState {
         );
 
         let current_id = app.playback_state().current_track_id;
-        let accent = self.theme_library_color();
-        let title_fg = self.theme_title_color();
-        let muted_fg = self.theme_muted_color();
-        let playing_fg = self.theme_now_playing_row_color();
-        let fav_fg = self.theme_favorite_color();
+        let palette = RowPalette {
+            bg,
+            accent: t.library,
+            title_fg: t.title,
+            muted_fg: t.muted,
+            playing_fg: t.now_playing_row,
+            fav_fg: t.favorite,
+        };
 
         let items: Vec<ListItem<'_>> = track_ids[start..end]
             .iter()
             .enumerate()
             .map(|(offset, &track_id)| {
                 let global_idx = start + offset;
-                let is_selected = global_idx == *selected;
-                let is_playing = Some(track_id) == current_id;
-                let track = app.track_by_id(track_id);
-                self.build_track_list_item(
-                    track,
-                    global_idx,
+                let flags = RowFlags {
+                    index: global_idx,
                     numbered,
-                    is_selected,
-                    is_playing,
-                    &cols,
-                    bg,
-                    accent,
-                    title_fg,
-                    muted_fg,
-                    playing_fg,
-                    fav_fg,
-                )
+                    is_selected: global_idx == *selected,
+                    is_playing: Some(track_id) == current_id,
+                };
+                self.build_track_list_item(app.track_by_id(track_id), &flags, &cols, &palette)
             })
             .collect();
 
@@ -240,8 +264,9 @@ impl UiState {
         numbered: bool,
         bg: Color,
     ) {
-        let muted = self.theme_muted_color();
-        let dim = self.theme_dim_color();
+        let t = self.theme();
+        let muted = t.muted;
+        let dim = t.dim;
         // Header prefix matches row prefix column count exactly:
         //   numbered rows:   " ▶01 " -> 1 + num_digits + 1 display cols
         //   unnumbered rows: "▶★ "  -> 3 display cols
@@ -282,22 +307,27 @@ impl UiState {
         f.render_widget(p, area);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn build_track_list_item(
         &self,
         track: Option<&Track>,
-        index: usize,
-        numbered: bool,
-        is_selected: bool,
-        is_playing: bool,
+        flags: &RowFlags,
         cols: &ColumnWidths,
-        bg: Color,
-        accent: Color,
-        title_fg: Color,
-        muted_fg: Color,
-        playing_fg: Color,
-        fav_fg: Color,
+        palette: &RowPalette,
     ) -> ListItem<'static> {
+        let RowFlags {
+            index,
+            numbered,
+            is_selected,
+            is_playing,
+        } = *flags;
+        let RowPalette {
+            bg,
+            accent,
+            title_fg,
+            muted_fg,
+            playing_fg,
+            fav_fg,
+        } = *palette;
         let row_bg = if is_selected { accent } else { bg };
         let primary_fg = if is_selected {
             Color::Black

@@ -3,8 +3,8 @@ use std::fs::OpenOptions;
 use std::io::Write;
 
 const RESERVED_KEYS: &[char] = &[
-    'q', 's', 'r', 'R', 'f', 'a', 'e', 'u', 'x', 't', 'T', 'n', 'p', 'j', 'k', 'g', 'G', 'c', 'm',
-    'w', 'W', 'v', 'z', '1', '2', '3', '4', '/', '?',
+    'q', 's', 'S', 'r', 'R', 'f', 'a', 'A', 'e', 'u', 'x', 't', 'T', 'n', 'p', 'j', 'k', 'g', 'G',
+    'c', 'm', 'o', 'w', 'W', 'v', 'z', '1', '2', '3', '4', '/', '?',
 ];
 const PLAYLIST_MODAL_TOGGLE_KEY: char = 'l';
 const LATENCY_LOG_SAMPLE_WINDOW: u64 = 200;

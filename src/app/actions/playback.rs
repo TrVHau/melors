@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use super::*;
 
 impl App {
@@ -90,9 +92,61 @@ impl App {
         Ok(true)
     }
 
-    pub fn refresh_playback_position(&mut self) -> Result<()> {
+    pub fn play_or_resume(&mut self) -> Result<()> {
+        if self.player.has_active_sink() {
+            let _ = self.player.resume_if_paused();
+            return Ok(());
+        }
+        let _ = self.toggle_play_pause()?;
+        Ok(())
+    }
+
+    pub fn pause_playback(&mut self) -> Result<()> {
+        if self.player.pause_if_playing() {
+            self.session.playback_state.position_secs = self.player.current_position_secs();
+            self.persist_playback_state()?;
+        }
+        Ok(())
+    }
+
+    pub fn stop_playback(&mut self) -> Result<()> {
+        self.player.stop();
+        self.session.playback_state.position_secs = 0;
+        self.persist_playback_state()?;
+        Ok(())
+    }
+
+    pub fn seek_to_position(&mut self, target_secs: i64) -> Result<()> {
+        let max_dur = self.current_track().and_then(|track| track.duration_secs);
+        let candidate = target_secs.max(0);
+        let clamped = max_dur.map_or(candidate, |dur| candidate.min(dur.max(0)));
+        if self.player.has_active_sink() {
+            self.player.seek_to(clamped)?;
+            self.session.playback_state.position_secs = clamped;
+            self.persist_playback_state()?;
+        } else if self.session.playback_state.current_track_id.is_some() {
+            self.session.playback_state.position_secs = clamped;
+            self.persist_playback_state()?;
+        }
+        Ok(())
+    }
+
+    pub fn refresh_playback_position(&mut self) -> Result<Option<String>> {
         for (path, duration_secs) in self.player.poll_analysis_results() {
             self.backfill_track_duration_by_path(&path, duration_secs)?;
+        }
+
+        let mut status_notice = None;
+        if let Some(deadline) = self.sleep_deadline
+            && Instant::now() >= deadline
+        {
+            self.sleep_deadline = None;
+            self.sleep_duration_mins = 0;
+            if self.player.pause_if_playing() {
+                self.session.playback_state.position_secs = self.player.current_position_secs();
+                self.persist_playback_state_now()?;
+            }
+            status_notice = Some(String::from("Sleep timer ended — paused"));
         }
 
         if self.player.consume_track_finished() {
@@ -112,7 +166,82 @@ impl App {
             self.session.playback_state.position_secs = self.player.current_position_secs();
         }
         self.flush_playback_state(false)?;
+        Ok(status_notice)
+    }
+
+    pub fn cycle_sleep_timer(&mut self) -> Option<u64> {
+        let next_mins = match self.sleep_duration_mins {
+            0 => 15,
+            15 => 30,
+            30 => 45,
+            45 => 60,
+            _ => 0,
+        };
+        self.sleep_duration_mins = next_mins;
+        self.sleep_deadline = if next_mins == 0 {
+            None
+        } else {
+            Some(Instant::now() + Duration::from_secs(next_mins * 60))
+        };
+        (next_mins > 0).then_some(next_mins)
+    }
+
+    pub fn sleep_remaining_secs(&self) -> Option<i64> {
+        let deadline = self.sleep_deadline?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        Some(remaining.as_secs().max(1) as i64)
+    }
+
+    pub fn playback_position_f32(&self) -> f32 {
+        if self.player.has_active_sink() {
+            self.player.current_position_f32()
+        } else {
+            self.session.playback_state.position_secs.max(0) as f32
+        }
+    }
+
+    pub fn set_repeat_mode(&mut self, mode: RepeatMode) -> Result<()> {
+        if self.session.playback_state.repeat_mode != mode {
+            self.session.playback_state.repeat_mode = mode;
+            self.persist_playback_state()?;
+        }
         Ok(())
+    }
+
+    pub fn set_volume_percent(&mut self, percent: u8) -> Result<()> {
+        let clamped = percent.min(150);
+        let delta = (f32::from(clamped) / 100.0) - (f32::from(self.volume_percent()) / 100.0);
+        let _ = self.adjust_volume(delta)?;
+        Ok(())
+    }
+
+    pub fn mpris_snapshot(&self) -> crate::services::mpris::MprisSnapshot {
+        let queue_len = self.session.queue.len();
+        let current_idx = self.current_queue_index();
+        let can_go_next = queue_len > 0
+            && (self.session.playback_state.repeat_mode != RepeatMode::Off
+                || current_idx.is_none_or(|idx| idx + 1 < queue_len));
+        let can_go_previous = queue_len > 0;
+        let track = self.current_track();
+        crate::services::mpris::MprisSnapshot {
+            track_id: track.map(|t| t.id),
+            title: track
+                .map(|t| t.title.clone())
+                .unwrap_or_else(|| String::from("melors")),
+            artist: track.and_then(|t| t.artist.clone()),
+            album: track.and_then(|t| t.album.clone()),
+            url: track.map(|t| format!("file://{}", t.path.to_string_lossy())),
+            duration_secs: track.and_then(|t| t.duration_secs),
+            position_secs: self.session.playback_state.position_secs.max(0),
+            is_playing: self.is_actively_playing(),
+            has_track: track.is_some(),
+            repeat_mode: self.session.playback_state.repeat_mode,
+            shuffle_enabled: self.session.playback_state.shuffle_enabled,
+            volume_percent: self.volume_percent(),
+            muted: self.is_muted(),
+            can_go_next,
+            can_go_previous,
+        }
     }
 
     pub fn toggle_repeat(&mut self) -> Result<RepeatMode> {
@@ -140,29 +269,32 @@ impl App {
         self.player.is_muted()
     }
 
-    pub fn set_theme_name(&mut self, theme: &str) -> Result<()> {
-        if self.session.playback_state.theme != theme {
-            self.session.playback_state.theme = theme.to_string();
+    fn update_playback_pref(
+        &mut self,
+        accessor: fn(&mut crate::core::model::PlaybackState) -> &mut String,
+        value: &str,
+    ) -> Result<()> {
+        if accessor(&mut self.session.playback_state) != value {
+            *accessor(&mut self.session.playback_state) = value.to_string();
             self.persist_playback_state()?;
         }
         Ok(())
+    }
+
+    pub fn set_theme_name(&mut self, theme: &str) -> Result<()> {
+        self.update_playback_pref(|state| &mut state.theme, theme)
     }
 
     pub fn set_visualizer_mode_name(&mut self, mode: &str) -> Result<()> {
-        if self.session.playback_state.visualizer_mode != mode {
-            self.session.playback_state.visualizer_mode = mode.to_string();
-            self.persist_playback_state()?;
-        }
-        Ok(())
+        self.update_playback_pref(|state| &mut state.visualizer_mode, mode)
     }
 
-    #[allow(dead_code)]
+    pub fn set_sort_mode_name(&mut self, sort_mode: &str) -> Result<()> {
+        self.update_playback_pref(|state| &mut state.sort_mode, sort_mode)
+    }
+
     pub fn set_active_tab_name(&mut self, tab: &str) -> Result<()> {
-        if self.session.playback_state.active_tab != tab {
-            self.session.playback_state.active_tab = tab.to_string();
-            self.persist_playback_state()?;
-        }
-        Ok(())
+        self.update_playback_pref(|state| &mut state.active_tab, tab)
     }
 
     pub fn volume_percent(&self) -> u8 {

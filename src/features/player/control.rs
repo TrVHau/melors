@@ -52,6 +52,31 @@ impl Player {
         self.paused
     }
 
+    pub fn pause_if_playing(&mut self) -> bool {
+        if let Some(sink) = self.backend.sink.as_ref()
+            && !self.paused
+        {
+            self.base_position_secs = self.current_position_secs();
+            sink.pause();
+            self.started_at = None;
+            self.paused = true;
+            return true;
+        }
+        false
+    }
+
+    pub fn resume_if_paused(&mut self) -> bool {
+        if let Some(sink) = self.backend.sink.as_ref()
+            && self.paused
+        {
+            sink.play();
+            self.started_at = Some(Instant::now());
+            self.paused = false;
+            return true;
+        }
+        false
+    }
+
     pub fn seek_to(&mut self, position_secs: i64) -> Result<()> {
         let target = position_secs.max(0);
         if let Some(sink) = self.backend.sink.as_ref()

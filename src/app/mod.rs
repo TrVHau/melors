@@ -29,4 +29,6 @@ pub struct App {
     pub(crate) scan_pending_dirty_paths: HashSet<String>,
     pub(crate) scan_generation: u64,
     pub(crate) scan_last_completed_generation: u64,
+    pub(crate) sleep_deadline: Option<Instant>,
+    pub(crate) sleep_duration_mins: u64,
 }

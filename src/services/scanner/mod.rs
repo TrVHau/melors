@@ -26,14 +26,10 @@ pub struct ScanResult {
     pub warnings: ScanWarningAggregate,
 }
 
-#[allow(dead_code)]
-pub fn scan_music_dir(music_dir: &Path) -> Result<ScanResult> {
-    scan_music_dir_with_known_mtimes(music_dir, &HashMap::new())
-}
-
 pub fn scan_music_dir_with_known_mtimes(
     music_dir: &Path,
     known_mtimes: &HashMap<String, i64>,
+    parse_filename_metadata: bool,
 ) -> Result<ScanResult> {
     if !validate::music_dir_is_scannable(music_dir) {
         return Ok(ScanResult {
@@ -45,13 +41,14 @@ pub fn scan_music_dir_with_known_mtimes(
         });
     }
 
-    io::scan_entries(music_dir, known_mtimes)
+    io::scan_entries(music_dir, known_mtimes, parse_filename_metadata)
 }
 
 pub fn scan_dirty_paths(
     music_dir: &Path,
     dirty_paths: &HashSet<String>,
     known_mtimes: &HashMap<String, i64>,
+    parse_filename_metadata: bool,
 ) -> Result<ScanResult> {
     if !validate::music_dir_is_scannable(music_dir) {
         return Ok(ScanResult {
@@ -63,5 +60,5 @@ pub fn scan_dirty_paths(
         });
     }
 
-    io::scan_dirty_entries(dirty_paths, known_mtimes)
+    io::scan_dirty_entries(dirty_paths, known_mtimes, parse_filename_metadata)
 }

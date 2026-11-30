@@ -4,12 +4,13 @@ Keyboard-first terminal music player written in Rust.
 
 ## Highlights
 
-- Local-only multi-format audio scanning (`mp3`, `flac`, `ogg`, `wav`, `m4a`, `aac`) with real duration probing
-- Fast keyboard workflow (no mouse) with 4 clean tabs (`Library`, `Favorites`, `Playlists`, `Queue`)
-- Minimal retro Player Dock + distraction-free Zen mode (`z`)
-- Persistent playback state, queue, volume, mute, theme, and active tab
+- Local-only multi-format audio scanning (`mp3`, `flac`, `ogg`, `wav`, `m4a`, `aac`) with duration probing and optional `Artist - Title` filename fallback
+- Fast keyboard workflow (no mouse) with 4 clean tabs (`Library`, `Favorites`, `Playlists`, `Queue`), sort cycling (`o`), and batch queueing (`A`)
+- Minimal retro Player Dock with Sleep Timer (`S`) + distraction-free Zen mode (`z`) with local synced `.lrc` lyrics
+- Linux MPRIS2 D-Bus media key & desktop bar controls (`playerctl`, DE widgets)
+- Persistent playback state, queue, volume, mute, sort mode, theme, and active tab
 - Theme presets + real FFT-driven audio spectrum visualizer (`v` / `Alt+0..3`)
-- In-TUI tag editing (`title`/`artist`/`album`) with optional filename rename
+- Multi-format in-TUI tag editing (`mp3`, `flac`, `ogg`, `wav`, `m4a`) with optional filename rename
 
 ## Quick Start
 
@@ -60,6 +61,7 @@ Drop audio files (`.mp3`, `.flac`, `.ogg`, `.wav`, `.m4a`, `.aac`) in your music
 
 ```toml
 music_dir = "/home/you/Music/melors"
+parse_filename_metadata = true
 ```
 
 ## Keybindings
@@ -72,7 +74,9 @@ music_dir = "/home/you/Music/melors"
 - `PageUp` / `PageDown` or `Ctrl+u` / `Ctrl+d`: page up/down
 - `Home` / `End` or `g` / `G`: jump to top / bottom
 - `c`: jump selection to currently playing track
-- `z`: toggle Zen / Focus mode
+- `z`: toggle Zen / Focus mode (shows local sibling `.lrc` synced lyrics when available)
+- `S`: cycle Sleep Timer (`Off -> 15m -> 30m -> 45m -> 60m -> Off`)
+- `o`: cycle sort mode (`Artist -> Title -> Plays -> Recent`)
 - `?`: toggle keybindings help popup
 - `Enter`: play selected track
 
@@ -92,7 +96,7 @@ music_dir = "/home/you/Music/melors"
 - `r` / `R`: rescan music directory
 - `f`: toggle favorite on selected track
 - `a`: open playlist picker to add selected (or currently playing) track
-- `w` / `W`: add track to end of queue / queue to play next
+- `w` / `W` / `A`: add track to queue / queue next / queue all visible tracks
 - In `Queue` tab: `d` / `Delete` remove, `J` / `K` move down/up, `C` clear queue
 
 ### Metadata Editing
@@ -146,6 +150,7 @@ src/
 			paths.rs
 		model.rs
 	features/
+		lyrics.rs
 		player/
 			mod.rs
 			control.rs
@@ -164,6 +169,7 @@ src/
 			playback.rs
 			queue.rs
 		metadata.rs
+		mpris.rs
 	ui/
 		input/
 			dispatch.rs

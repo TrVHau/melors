@@ -94,14 +94,19 @@ impl UiState {
             && self.library_cache_query == self.search_input
             && self.library_cache_mode == self.mode
             && self.library_cache_tab == self.active_tab
+            && self.library_cache_sort_mode == self.sort_mode
         {
             return;
         }
 
         self.library_cached_track_ids.clear();
+        let mut keep_search_relevance_order = false;
 
         if self.is_filtering_library() {
             self.search_warning = Self::search_warning_for_query(&self.search_input);
+            keep_search_relevance_order = App::parse_search_orchestration_query(&self.search_input)
+                .residual_term
+                .is_some();
             let ids = app
                 .search_track_ids_action(&self.search_input)
                 .unwrap_or_default();
@@ -126,10 +131,33 @@ impl UiState {
             }
         }
 
+        if !keep_search_relevance_order && self.sort_mode != SortMode::Artist {
+            sort_track_ids(app, &mut self.library_cached_track_ids, self.sort_mode);
+        }
+
         self.library_cache_tracks_version = tracks_version;
         self.library_cache_query = self.search_input.clone();
         self.library_cache_mode = self.mode;
         self.library_cache_tab = self.active_tab;
+        self.library_cache_sort_mode = self.sort_mode;
+    }
+
+    pub(crate) fn refresh_lyrics_for_track(
+        &mut self,
+        track: Option<&crate::core::model::Track>,
+    ) -> Option<&crate::features::lyrics::ParsedLyrics> {
+        let Some(track) = track else {
+            self.lyrics_cached_track_id = None;
+            self.lyrics_cached = None;
+            return None;
+        };
+        if self.lyrics_cached_track_id != Some(track.id) || self.lyrics_cached_mtime != track.mtime
+        {
+            self.lyrics_cached_track_id = Some(track.id);
+            self.lyrics_cached_mtime = track.mtime;
+            self.lyrics_cached = crate::features::lyrics::load_lrc_for_audio(&track.path);
+        }
+        self.lyrics_cached.as_ref()
     }
 
     pub(super) fn invalidate_library_cache(&mut self) {
@@ -167,6 +195,36 @@ impl UiState {
         self.seed_cached_value = value;
         value
     }
+}
+
+fn sort_track_ids(app: &App, ids: &mut [i64], sort_mode: SortMode) {
+    ids.sort_by(|a, b| {
+        let ta = app.track_by_id(*a);
+        let tb = app.track_by_id(*b);
+        match (ta, tb) {
+            (Some(ta), Some(tb)) => match sort_mode {
+                SortMode::Artist => a.cmp(b),
+                SortMode::Title => ta
+                    .title
+                    .to_lowercase()
+                    .cmp(&tb.title.to_lowercase())
+                    .then_with(|| a.cmp(b)),
+                SortMode::Plays => tb
+                    .play_count
+                    .cmp(&ta.play_count)
+                    .then_with(|| ta.title.to_lowercase().cmp(&tb.title.to_lowercase()))
+                    .then_with(|| a.cmp(b)),
+                SortMode::Recent => tb
+                    .mtime
+                    .cmp(&ta.mtime)
+                    .then_with(|| ta.title.to_lowercase().cmp(&tb.title.to_lowercase()))
+                    .then_with(|| a.cmp(b)),
+            },
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.cmp(b),
+        }
+    });
 }
 
 #[cfg(test)]

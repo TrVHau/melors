@@ -16,15 +16,16 @@ impl UiState {
     }
 
     pub(super) fn draw_off_visualizer(&self, f: &mut ratatui::Frame<'_>, area: Rect) {
+        let t = self.theme();
         let lines = self.centered_creeper_lines(area);
-        let panel_bg = self.theme_visualizer_panel_bg_color();
+        let panel_bg = t.visualizer_panel_bg;
         let paragraph = Paragraph::new(lines)
             .block(
                 Block::default()
                     .borders(Borders::TOP)
                     .title(" Visualizer [Off] ")
                     .style(Style::default().bg(panel_bg))
-                    .border_style(Style::default().fg(self.theme_dim_color())),
+                    .border_style(Style::default().fg(t.dim)),
             )
             .style(Style::default().bg(panel_bg));
         f.render_widget(paragraph, area);
@@ -84,10 +85,11 @@ impl UiState {
             self.visualizer_last_update_ms = tick_ms;
         }
 
+        let t = self.theme();
         let active_height = height.saturating_sub(1).max(1);
-        let panel_bg = self.theme_visualizer_panel_bg_color();
-        let primary = self.theme_visualizer_primary_color();
-        let secondary = self.theme_visualizer_secondary_color();
+        let panel_bg = t.visualizer_panel_bg;
+        let primary = t.visualizer_primary;
+        let secondary = t.visualizer_secondary;
 
         let mut lines = Vec::with_capacity(height);
         for row in (0..active_height).rev() {
@@ -140,17 +142,18 @@ impl UiState {
                     .borders(Borders::TOP)
                     .title(title)
                     .style(Style::default().bg(panel_bg))
-                    .border_style(Style::default().fg(self.theme_dim_color())),
+                    .border_style(Style::default().fg(t.dim)),
             )
             .style(Style::default().bg(panel_bg));
         f.render_widget(paragraph, area);
     }
 
     pub(super) fn draw_clock_visualizer(&self, f: &mut ratatui::Frame<'_>, area: Rect) {
+        let t = self.theme();
         let now = Local::now();
         let inner = self.visualizer_inner(area);
         let available_rows = inner.height.max(1) as usize;
-        let panel_bg = self.theme_visualizer_panel_bg_color();
+        let panel_bg = t.visualizer_panel_bg;
 
         let mut clock_rows = self.big_clock_lines(&now.format("%H:%M:%S").to_string());
         if clock_rows.len() > available_rows {
@@ -160,20 +163,16 @@ impl UiState {
         let mut lines = Vec::new();
         let can_show_date = available_rows >= clock_rows.len() + 2;
         if can_show_date {
-            lines.push(self.centered_line(
-                area.width,
-                &now.format("%A %Y-%m-%d").to_string(),
-                self.theme_visualizer_clock_date_color(),
-            ));
+            lines.push(Line::from(Span::styled(
+                now.format("%A %Y-%m-%d").to_string(),
+                Style::default().fg(t.visualizer_clock_date),
+            )));
             lines.push(Line::default());
         }
 
+        let time_style = Style::default().fg(t.visualizer_clock_time);
         for line in clock_rows {
-            lines.push(self.centered_line(
-                area.width,
-                &line,
-                self.theme_visualizer_clock_time_color(),
-            ));
+            lines.push(Line::from(Span::styled(line, time_style)));
         }
 
         while lines.len() < available_rows {
@@ -181,12 +180,13 @@ impl UiState {
         }
 
         let paragraph = Paragraph::new(lines)
+            .alignment(Alignment::Center)
             .block(
                 Block::default()
                     .borders(Borders::TOP)
                     .title(" Clock ")
                     .style(Style::default().bg(panel_bg))
-                    .border_style(Style::default().fg(self.theme_dim_color())),
+                    .border_style(Style::default().fg(t.dim)),
             )
             .style(Style::default().bg(panel_bg));
         f.render_widget(paragraph, area);
@@ -204,12 +204,13 @@ impl UiState {
         let tick = self.visualizer_tick() as usize;
         let position = app.playback_state().position_secs.max(0) as usize;
         let charset = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        let t = self.theme();
         let seed = self.cached_track_seed(app) as usize;
-        let panel_bg = self.theme_visualizer_panel_bg_color();
-        let head_color = self.theme_visualizer_matrix_head_color();
-        let trail_color = self.theme_visualizer_matrix_trail_color();
-        let fade_color = self.theme_visualizer_matrix_fade_color();
-        let dot_color = self.theme_visualizer_matrix_dot_color();
+        let panel_bg = t.visualizer_panel_bg;
+        let head_color = t.matrix_head;
+        let trail_color = t.matrix_trail;
+        let fade_color = t.matrix_fade;
+        let dot_color = t.matrix_dot;
 
         let mut lines = Vec::with_capacity(height);
         for row in 0..height {
@@ -264,7 +265,7 @@ impl UiState {
                     .borders(Borders::TOP)
                     .title(" CMatrix ")
                     .style(Style::default().bg(panel_bg))
-                    .border_style(Style::default().fg(self.theme_dim_color())),
+                    .border_style(Style::default().fg(t.dim)),
             )
             .style(Style::default().bg(panel_bg));
         f.render_widget(paragraph, area);
@@ -331,16 +332,6 @@ impl UiState {
             .collect()
     }
 
-    pub(super) fn centered_line(&self, width: u16, text: &str, color: Color) -> Line<'static> {
-        let available = width.saturating_sub(2) as usize;
-        let text_width = unicode_width::UnicodeWidthStr::width(text);
-        let left_pad = available.saturating_sub(text_width) / 2;
-        let mut content = String::new();
-        content.push_str(&" ".repeat(left_pad));
-        content.push_str(text);
-        Line::from(vec![Span::styled(content, Style::default().fg(color))])
-    }
-
     fn centered_creeper_lines(&self, area: Rect) -> Vec<Line<'static>> {
         // 8x8 editable template:
         // 0 = transparent(panel bg), 1 = green, 2 = lime, 3 = black, 4 = white.
@@ -360,12 +351,13 @@ impl UiState {
             return Vec::new();
         }
 
+        let t = self.theme();
         let colors = [
-            self.theme_visualizer_panel_bg_color(),
-            self.theme_creeper_primary_color(),
-            self.theme_creeper_secondary_color(),
-            self.theme_creeper_shadow_color(),
-            self.theme_creeper_glow_color(),
+            t.visualizer_panel_bg,
+            t.creeper_primary,
+            t.creeper_secondary,
+            t.creeper_shadow,
+            t.creeper_glow,
         ];
         let tile_h = TILE.len();
         let tile_w = TILE[0].len() * 2;
@@ -389,7 +381,7 @@ impl UiState {
                     let color_idx = TILE[ly][lx] as usize;
                     Style::default().bg(colors[color_idx])
                 } else {
-                    Style::default().bg(self.theme_visualizer_panel_bg_color())
+                    Style::default().bg(t.visualizer_panel_bg)
                 };
 
                 if x == 0 {

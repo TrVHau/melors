@@ -29,6 +29,16 @@ impl UiState {
                 self.status = String::from("Zen mode");
                 Ok(Some(false))
             }
+            KeyCode::Char('S') => {
+                self.apply_sleep_timer_cycle(app);
+                Ok(Some(false))
+            }
+            KeyCode::Char('o') => {
+                self.sort_mode = self.sort_mode.cycle();
+                let _ = app.set_sort_mode_name(&self.sort_mode.to_string());
+                self.status = format!("Sort: {}", self.sort_mode);
+                Ok(Some(false))
+            }
             KeyCode::Char('1') => {
                 self.switch_tab(app, ActiveTab::Library);
                 self.status = String::from("Library");
@@ -207,8 +217,7 @@ impl UiState {
             let title = track.title.clone();
             let artist = track.artist.clone().unwrap_or_default();
             let album = track.album.clone().unwrap_or_default();
-            let is_mp3 = crate::services::metadata::is_mp3_path(&track.path);
-            self.enter_edit_tag_mode(track_id, &title, &artist, &album, is_mp3);
+            self.enter_edit_tag_mode(track_id, &title, &artist, &album, true);
             self.status = String::from("Edit metadata");
         }
     }
@@ -288,6 +297,19 @@ impl UiState {
                         String::from("Track is already playing")
                     };
                 }
+            }
+            KeyCode::Char('A') if self.active_tab != ActiveTab::Queue => {
+                let ids = self.visible_track_ids(app);
+                let added = app.enqueue_tracks_batch(&ids)?;
+                self.status = if added > 0 {
+                    format!(
+                        "Queued {} tracks ({} in queue)",
+                        added,
+                        app.queue_ids().len()
+                    )
+                } else {
+                    String::from("All visible tracks already in queue")
+                };
             }
             KeyCode::Char('t') => {
                 self.enter_unified_tag_mode_for_selected_track(app);

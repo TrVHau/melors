@@ -37,7 +37,7 @@ impl App {
             std::fs::rename(&old_path, &new_path)?;
         }
 
-        if crate::services::metadata::is_mp3_path(&new_path)
+        if crate::services::metadata::supports_tag_writing(&new_path)
             && let Err(err) = crate::services::metadata::write_tag(
                 &new_path,
                 title,

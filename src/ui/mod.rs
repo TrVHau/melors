@@ -15,6 +15,8 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
 use crate::app::App;
+use crate::core::model::SortMode;
+use crate::services::mpris::MprisService;
 
 use self::state::{ActiveTab, UiState, UiTheme, VisualizerMode};
 
@@ -42,6 +44,9 @@ pub fn run(app: &mut App) -> Result<()> {
     ui.theme = UiTheme::from_name(&app.playback_state().theme);
     ui.visualizer_mode = VisualizerMode::from_name(&app.playback_state().visualizer_mode);
     ui.active_tab = ActiveTab::from_name(&app.playback_state().active_tab);
+    ui.sort_mode = SortMode::from_name(&app.playback_state().sort_mode);
+
+    let mut mpris = MprisService::start(app.mpris_snapshot());
     let mut needs_redraw = true;
     let mut last_draw_at = Instant::now();
 
@@ -49,6 +54,13 @@ pub fn run(app: &mut App) -> Result<()> {
         loop {
             if let Some(status) = app.poll_scan_status() {
                 ui.status = status;
+                needs_redraw = true;
+            }
+
+            while let Some(cmd) = mpris.as_ref().and_then(|svc| svc.try_recv()) {
+                if ui.handle_mpris_command(app, cmd)? {
+                    return Ok(());
+                }
                 needs_redraw = true;
             }
 
@@ -60,7 +72,12 @@ pub fn run(app: &mut App) -> Result<()> {
             };
 
             if needs_redraw || last_draw_at.elapsed() >= frame_interval {
-                app.refresh_playback_position()?;
+                if let Some(status) = app.refresh_playback_position()? {
+                    ui.status = status;
+                }
+                if let Some(svc) = mpris.as_mut() {
+                    svc.sync(app.mpris_snapshot());
+                }
                 terminal.draw(|frame| ui.draw(frame, app))?;
                 last_draw_at = Instant::now();
                 needs_redraw = false;
@@ -82,6 +99,7 @@ pub fn run(app: &mut App) -> Result<()> {
 
     let mut first_error = run_result.err();
 
+    drop(mpris);
     record_first_error(&mut first_error, disable_raw_mode());
     record_first_error(
         &mut first_error,

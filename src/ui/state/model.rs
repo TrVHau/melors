@@ -191,6 +191,7 @@ pub struct UiState {
     pub help_visible: bool,
     pub status: String,
     pub search_warning: Option<String>,
+    pub sort_mode: SortMode,
     pub playlist_return_tab: ActiveTab,
     pub playlist_modal_mode: PlaylistModalMode,
     pub playlist_selected: usize,
@@ -207,11 +208,15 @@ pub struct UiState {
     pub(super) library_cache_query: String,
     pub(super) library_cache_mode: InputMode,
     pub(super) library_cache_tab: ActiveTab,
+    pub(super) library_cache_sort_mode: SortMode,
     pub library_cached_track_ids: Vec<i64>,
     pub(super) seed_cache_valid: bool,
     pub(super) seed_cached_track_id: Option<i64>,
     pub(super) seed_cached_tracks_version: u64,
     pub(super) seed_cached_value: u64,
+    pub(super) lyrics_cached_track_id: Option<i64>,
+    pub(super) lyrics_cached_mtime: i64,
+    pub(super) lyrics_cached: Option<crate::features::lyrics::ParsedLyrics>,
 }
 
 impl UiState {
@@ -242,6 +247,7 @@ impl UiState {
             help_visible: false,
             status: String::from("Ready"),
             search_warning: None,
+            sort_mode: SortMode::Artist,
             playlist_return_tab: ActiveTab::Library,
             playlist_modal_mode: PlaylistModalMode::BrowsePlaylists,
             playlist_selected: 0,
@@ -258,11 +264,15 @@ impl UiState {
             library_cache_query: String::new(),
             library_cache_mode: InputMode::Normal,
             library_cache_tab: ActiveTab::Library,
+            library_cache_sort_mode: SortMode::Artist,
             library_cached_track_ids: Vec::new(),
             seed_cache_valid: false,
             seed_cached_track_id: None,
             seed_cached_tracks_version: 0,
             seed_cached_value: 0,
+            lyrics_cached_track_id: None,
+            lyrics_cached_mtime: 0,
+            lyrics_cached: None,
         }
     }
 }

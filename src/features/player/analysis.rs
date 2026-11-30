@@ -3,10 +3,6 @@ use std::f32::consts::PI;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::FormatOptions;
-use symphonia::core::io::MediaSourceStream;
-use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 use super::*;
 
@@ -42,22 +38,7 @@ impl Player {
     }
 
     fn analyze_file(path: &Path) -> Result<VisualizerAnalysis> {
-        let file =
-            File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-        let mss = MediaSourceStream::new(Box::new(file), Default::default());
-        let mut hint = Hint::new();
-        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-            hint.with_extension(ext);
-        }
-
-        let mut probed = symphonia::default::get_probe()
-            .format(
-                &hint,
-                mss,
-                &FormatOptions::default(),
-                &MetadataOptions::default(),
-            )
-            .context("failed to probe audio stream for analysis")?;
+        let mut probed = crate::services::metadata::probe_symphonia_format(path)?;
 
         let (track_id, codec_params) = probed
             .format
