@@ -74,9 +74,12 @@ impl Player {
         let mut sample_buf: Option<SampleBuffer<f32>> = None;
         let mut mono_accum = Vec::with_capacity(4096);
         let mut frames = Vec::new();
+        let mut decoded_secs = 0.0f64;
+        let mut hit_frame_cap = false;
 
         loop {
             if frames.len() >= MAX_ANALYSIS_FRAMES {
+                hit_frame_cap = true;
                 break;
             }
 
@@ -118,6 +121,9 @@ impl Player {
             }
             buf.copy_interleaved_ref(decoded);
 
+            let packet_frames = buf.samples().len() / channels;
+            decoded_secs += packet_frames as f64 / f64::from(current_rate);
+
             for frame in buf.samples().chunks_exact(channels) {
                 let mono = frame.iter().copied().sum::<f32>() / channels as f32;
                 mono_accum.push(mono);
@@ -142,9 +148,17 @@ impl Player {
             frames.push(vec![0.0; ANALYSIS_BANDS]);
         }
 
+        let duration_secs = if hit_frame_cap {
+            None
+        } else {
+            let secs = decoded_secs.round() as i64;
+            (secs > 0).then_some(secs)
+        };
+
         Ok(VisualizerAnalysis {
             frames,
             frame_duration_secs: FRAME_DURATION_SECS,
+            duration_secs,
         })
     }
 

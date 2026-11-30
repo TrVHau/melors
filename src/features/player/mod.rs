@@ -39,10 +39,11 @@ pub struct Player {
 struct VisualizerAnalysis {
     frames: Vec<Vec<f32>>,
     frame_duration_secs: f32,
+    duration_secs: Option<i64>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct AnalysisCacheKey {
+pub(crate) struct AnalysisCacheKey {
     path: PathBuf,
     mtime: i64,
 }
@@ -54,8 +55,9 @@ struct Backend {
 
 impl Player {
     pub fn new() -> Result<Self> {
-        let stream =
+        let mut stream =
             DeviceSinkBuilder::open_default_sink().context("failed to init audio output")?;
+        stream.log_on_drop(false);
         let (analysis_tx, analysis_rx) = mpsc::channel();
         Ok(Self {
             backend: Backend { stream, sink: None },

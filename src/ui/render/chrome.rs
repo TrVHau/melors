@@ -217,17 +217,27 @@ impl UiState {
         let header_fg = self.theme_header_color();
         let muted = self.theme_muted_color();
 
-        let tabs = [
-            (ActiveTab::Library, "1 Library"),
-            (ActiveTab::Favorites, "2 Favorites"),
-            (ActiveTab::Playlists, "3 Playlists"),
-            (ActiveTab::Queue, "4 Queue"),
-        ];
+        let tabs = if area.width < 66 {
+            [
+                (ActiveTab::Library, "1 Lib"),
+                (ActiveTab::Favorites, "2 Fav"),
+                (ActiveTab::Playlists, "3 Pl"),
+                (ActiveTab::Queue, "4 Que"),
+            ]
+        } else {
+            [
+                (ActiveTab::Library, "1 Library"),
+                (ActiveTab::Favorites, "2 Favorites"),
+                (ActiveTab::Playlists, "3 Playlists"),
+                (ActiveTab::Queue, "4 Queue"),
+            ]
+        };
+        let tab_gap = if area.width < 66 { " " } else { "  " };
 
         let mut right_spans: Vec<Span<'static>> = Vec::new();
         for (idx, (tab, label)) in tabs.iter().enumerate() {
             if idx > 0 {
-                right_spans.push(Span::styled("  ", Style::default().bg(bg)));
+                right_spans.push(Span::styled(tab_gap, Style::default().bg(bg)));
             }
             if *tab == self.active_tab {
                 right_spans.push(Span::styled(
@@ -286,38 +296,27 @@ impl UiState {
         if max_cols == 0 {
             return String::new();
         }
+        if unicode_width::UnicodeWidthStr::width(text) <= max_cols {
+            return text.to_string();
+        }
+        if max_cols == 1 {
+            return String::from("…");
+        }
+        let target = max_cols - 1;
         let mut width = 0usize;
         let mut out = String::new();
-        let mut last_safe_len = 0usize;
-        let mut last_safe_width = 0usize;
         for ch in text.chars() {
             let cw = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
-            if width + cw > max_cols {
-                // Need to truncate: replace last char with ellipsis if room
-                if max_cols >= 1 {
-                    let ellipsis_w = 1usize; // '…' is 1 column wide
-                    // Wind back to where we can fit '…'
-                    out.truncate(last_safe_len);
-                    while last_safe_width + ellipsis_w > max_cols {
-                        // back off one more char
-                        let ch2 = out.pop();
-                        if let Some(c) = ch2 {
-                            last_safe_width = last_safe_width.saturating_sub(
-                                unicode_width::UnicodeWidthChar::width(c).unwrap_or(0),
-                            );
-                        }
-                    }
-                    out.push('…');
-                }
-                return out;
+            if cw == 0 && width == 0 {
+                continue;
+            }
+            if width + cw > target {
+                break;
             }
             out.push(ch);
             width += cw;
-            if cw > 0 {
-                last_safe_len = out.len();
-                last_safe_width = width;
-            }
         }
+        out.push('…');
         out
     }
 

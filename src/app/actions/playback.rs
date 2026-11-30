@@ -91,7 +91,9 @@ impl App {
     }
 
     pub fn refresh_playback_position(&mut self) -> Result<()> {
-        self.player.poll_analysis_results();
+        for (path, duration_secs) in self.player.poll_analysis_results() {
+            self.backfill_track_duration_by_path(&path, duration_secs)?;
+        }
 
         if self.player.consume_track_finished() {
             let previous_track = self.session.playback_state.current_track_id;
@@ -209,6 +211,31 @@ impl App {
         Ok(())
     }
 
+    fn set_track_duration(&mut self, track_id: i64, duration_secs: i64) -> Result<()> {
+        self.storage
+            .update_track_duration(track_id, duration_secs)?;
+        if let Some(&idx) = self.session.track_index_by_id.get(&track_id)
+            && let Some(track) = self.session.tracks.get_mut(idx)
+        {
+            track.duration_secs = Some(duration_secs);
+            self.session.tracks_version = self.session.tracks_version.saturating_add(1);
+        }
+        Ok(())
+    }
+
+    fn backfill_track_duration_by_path(&mut self, path: &Path, duration_secs: i64) -> Result<()> {
+        let Some(track_id) = self
+            .session
+            .tracks
+            .iter()
+            .find(|track| track.path == path && track.duration_secs.is_none())
+            .map(|track| track.id)
+        else {
+            return Ok(());
+        };
+        self.set_track_duration(track_id, duration_secs)
+    }
+
     fn current_queue_index(&self) -> Option<usize> {
         self.session.playback_state.current_track_id.and_then(|id| {
             self.session
@@ -235,14 +262,7 @@ impl App {
         if known_duration.is_none()
             && let Some(duration_secs) = probed_duration
         {
-            self.storage
-                .update_track_duration(track_id, duration_secs)?;
-            if let Some(&idx) = self.session.track_index_by_id.get(&track_id)
-                && let Some(track) = self.session.tracks.get_mut(idx)
-            {
-                track.duration_secs = Some(duration_secs);
-                self.session.tracks_version = self.session.tracks_version.saturating_add(1);
-            }
+            self.set_track_duration(track_id, duration_secs)?;
         }
         self.session.playback_state.current_track_id = Some(track_id);
         self.session.playback_state.position_secs = start_at;

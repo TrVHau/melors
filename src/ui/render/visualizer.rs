@@ -39,7 +39,7 @@ impl UiState {
         let inner = self.visualizer_inner(area);
         let width = inner.width.max(1) as usize;
         let height = inner.height.max(1) as usize;
-        let bars = ((width + 1) / 3).clamp(1, 40);
+        let bars = ((width + 1) / 3).max(1);
         let tick_ms = self.visualizer_tick() as u128;
         let real_analysis = app.has_analysis();
 
@@ -92,18 +92,21 @@ impl UiState {
         let mut lines = Vec::with_capacity(height);
         for row in (0..active_height).rev() {
             let mut row_text = String::with_capacity(bars * 3);
-            for (level, peak) in &self.cava_cached_levels {
+            for (idx, (level, peak)) in self.cava_cached_levels.iter().enumerate() {
                 let bar_height =
                     ((level * active_height as f32).round() as usize).clamp(0, active_height);
                 let peak_height =
                     ((peak * active_height as f32).round() as usize).clamp(0, active_height);
 
                 if peak_height == row + 1 && peak_height > 0 {
-                    row_text.push_str("▓▓ ");
+                    row_text.push_str("▓▓");
                 } else if bar_height > row {
-                    row_text.push_str("██ ");
+                    row_text.push_str("██");
                 } else {
-                    row_text.push_str("   ");
+                    row_text.push_str("  ");
+                }
+                if idx + 1 < bars {
+                    row_text.push(' ');
                 }
             }
 
@@ -113,16 +116,22 @@ impl UiState {
             )]));
         }
 
-        let baseline = "─  ".repeat(bars);
+        let mut baseline = String::with_capacity(bars * 3);
+        for idx in 0..bars {
+            baseline.push_str("──");
+            if idx + 1 < bars {
+                baseline.push(' ');
+            }
+        }
         lines.push(Line::from(vec![Span::styled(
             baseline,
             Style::default().fg(secondary),
         )]));
 
-        let title = if real_analysis {
-            " Spectrum "
-        } else {
+        let title = if app.is_actively_playing() && !real_analysis {
             " Spectrum (analyzing...) "
+        } else {
+            " Spectrum "
         };
 
         let paragraph = Paragraph::new(lines)
@@ -324,7 +333,7 @@ impl UiState {
 
     pub(super) fn centered_line(&self, width: u16, text: &str, color: Color) -> Line<'static> {
         let available = width.saturating_sub(2) as usize;
-        let text_width = text.chars().count();
+        let text_width = unicode_width::UnicodeWidthStr::width(text);
         let left_pad = available.saturating_sub(text_width) / 2;
         let mut content = String::new();
         content.push_str(&" ".repeat(left_pad));

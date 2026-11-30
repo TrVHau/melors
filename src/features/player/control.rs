@@ -161,6 +161,23 @@ impl Player {
         let frame_idx = frame_idx.min(self.analysis.frames.len().saturating_sub(1));
         let frame = &self.analysis.frames[frame_idx];
 
+        if bars >= ANALYSIS_BANDS {
+            return (0..bars)
+                .map(|bar_idx| {
+                    let pos = if bars <= 1 {
+                        0.0
+                    } else {
+                        bar_idx as f32 * (ANALYSIS_BANDS - 1) as f32 / (bars - 1) as f32
+                    };
+                    let i0 = (pos.floor() as usize).min(frame.len().saturating_sub(1));
+                    let i1 = (i0 + 1).min(frame.len().saturating_sub(1));
+                    let t = pos - i0 as f32;
+                    let v = (frame[i0] * (1.0 - t) + frame[i1] * t).clamp(0.0, 1.0);
+                    (v, v)
+                })
+                .collect();
+        }
+
         (0..bars)
             .map(|bar_idx| {
                 let start_band = bar_idx * ANALYSIS_BANDS / bars.max(1);
@@ -181,12 +198,16 @@ impl Player {
             .collect()
     }
 
-    pub fn poll_analysis_results(&mut self) {
+    pub fn poll_analysis_results(&mut self) -> Vec<(PathBuf, i64)> {
+        let mut discovered_durations = Vec::new();
         while let Ok((key, analysis)) = self.analysis_rx.try_recv() {
             self.analysis_pending.remove(&key);
             self.analysis_active_jobs = self.analysis_active_jobs.saturating_sub(1);
 
             if let Some(analysis) = analysis {
+                if let Some(secs) = analysis.duration_secs {
+                    discovered_durations.push((key.path.clone(), secs));
+                }
                 if self.current_analysis_key.as_ref() == Some(&key) {
                     self.analysis = analysis.clone();
                 }
@@ -195,6 +216,7 @@ impl Player {
         }
 
         self.try_start_analysis_jobs();
+        discovered_durations
     }
 
     pub fn update_current_path(&mut self, old_path: &Path, new_path: &Path) {

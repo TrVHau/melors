@@ -2,6 +2,7 @@ use super::*;
 use crate::core::model::Track;
 
 struct ColumnWidths {
+    num_digits: usize,
     title: usize,
     artist: usize,
     album: usize,
@@ -9,34 +10,55 @@ struct ColumnWidths {
 }
 
 impl UiState {
-    fn compute_track_columns(inner_width: usize, has_album_data: bool) -> ColumnWidths {
-        let prefix_and_gaps = 5usize; // 2-char marker (▶★) + 1 space + min gaps
+    fn track_prefix_dims(numbered: bool, row_count: usize) -> (usize, usize) {
+        if numbered {
+            let num_digits = row_count.max(10).ilog10() as usize + 1;
+            (1 + num_digits + 1, num_digits)
+        } else {
+            (3, 0)
+        }
+    }
+
+    fn compute_track_columns(
+        inner_width: usize,
+        numbered: bool,
+        row_count: usize,
+        has_album_data: bool,
+    ) -> ColumnWidths {
+        let (prefix, num_digits) = Self::track_prefix_dims(numbered, row_count);
         let time = 6usize;
-        let avail = inner_width.saturating_sub(prefix_and_gaps + time);
 
         if inner_width >= 90 && has_album_data {
+            let gaps = 3usize;
+            let avail = inner_width.saturating_sub(prefix + gaps + time);
             let title = (avail * 42) / 100;
             let artist = (avail * 29) / 100;
             let album = avail.saturating_sub(title + artist);
             ColumnWidths {
-                title: title.max(10),
-                artist: artist.max(8),
-                album: album.max(6),
+                num_digits,
+                title,
+                artist,
+                album,
                 time,
             }
         } else if inner_width >= 56 {
-            // No album column (or not enough data): give more space to title
+            let gaps = 2usize;
+            let avail = inner_width.saturating_sub(prefix + gaps + time);
             let title = (avail * 65) / 100;
             let artist = avail.saturating_sub(title);
             ColumnWidths {
-                title: title.max(10),
-                artist: artist.max(8),
+                num_digits,
+                title,
+                artist,
                 album: 0,
                 time,
             }
         } else {
+            let gaps = 1usize;
+            let avail = inner_width.saturating_sub(prefix + gaps + time);
             ColumnWidths {
-                title: avail.max(8),
+                num_digits,
+                title: avail,
                 artist: 0,
                 album: 0,
                 time,
@@ -136,7 +158,12 @@ impl UiState {
                 .and_then(|t| t.album.as_deref())
                 .is_some_and(|a| !a.is_empty())
         });
-        let cols = Self::compute_track_columns(inner.width as usize, has_album_data);
+        let cols = Self::compute_track_columns(
+            inner.width as usize,
+            numbered,
+            track_ids.len(),
+            has_album_data,
+        );
         if let Some(hdr) = header_area {
             self.draw_track_table_header(f, hdr, &cols, numbered, bg);
         }
@@ -215,10 +242,14 @@ impl UiState {
     ) {
         let muted = self.theme_muted_color();
         let dim = self.theme_dim_color();
-        // Header prefix must match the row prefix width exactly:
-        //   numbered rows:   "▶01 " = 1 (play) + 2 (num) + 1 (space) = 4 display cols
-        //   unnumbered rows: "▶★ " = 1 (play) + 1 (fav) + 1 (space)  = 3 display cols
-        let prefix_hdr = if numbered { " #  " } else { "   " };
+        // Header prefix matches row prefix column count exactly:
+        //   numbered rows:   " ▶01 " -> 1 + num_digits + 1 display cols
+        //   unnumbered rows: "▶★ "  -> 3 display cols
+        let prefix_hdr = if numbered {
+            format!(" {:>w$} ", "#", w = cols.num_digits)
+        } else {
+            String::from("   ")
+        };
 
         let mut hdr_text = format!("{}{}", prefix_hdr, Self::pad_cell("Title", cols.title));
         if cols.artist > 0 {
@@ -310,13 +341,21 @@ impl UiState {
         let mut spans = if numbered {
             let play_mark = if is_playing { "▶" } else { " " };
             vec![Span::styled(
-                format!("{}{:02} ", play_mark, (index + 1) % 100),
+                format!(
+                    "{}{:0width$} ",
+                    play_mark,
+                    index + 1,
+                    width = cols.num_digits
+                ),
                 title_style,
             )]
         } else {
             let play_mark = if is_playing { "▶" } else { " " };
             let fav_mark = if favorite { "★" } else { " " };
-            vec![Span::styled(format!("{play_mark}{fav_mark} "), star_style)]
+            vec![
+                Span::styled(play_mark, title_style),
+                Span::styled(format!("{fav_mark} "), star_style),
+            ]
         };
         spans.push(Span::styled(Self::pad_cell(title, cols.title), title_style));
 
@@ -345,20 +384,48 @@ impl UiState {
 
 #[cfg(test)]
 mod tests {
-    use super::UiState;
+    use super::{ColumnWidths, UiState};
+
+    fn total_rendered_width(cols: &ColumnWidths, numbered: bool, count: usize) -> usize {
+        let (prefix, _) = UiState::track_prefix_dims(numbered, count);
+        let mut gaps = 1usize; // space before time
+        if cols.artist > 0 {
+            gaps += 1;
+        }
+        if cols.album > 0 {
+            gaps += 1;
+        }
+        prefix + cols.title + cols.artist + cols.album + gaps + cols.time
+    }
 
     #[test]
-    fn track_columns_adapt_to_terminal_width() {
-        let wide = UiState::compute_track_columns(120, true);
+    fn track_columns_fit_exact_width_across_modes() {
+        for width in [40, 48, 56, 72, 90, 120, 136] {
+            for numbered in [false, true] {
+                for count in [10, 113] {
+                    for has_album in [false, true] {
+                        let cols =
+                            UiState::compute_track_columns(width, numbered, count, has_album);
+                        assert_eq!(
+                            total_rendered_width(&cols, numbered, count),
+                            width,
+                            "width mismatch for inner={width}, numbered={numbered}, count={count}, album={has_album}"
+                        );
+                    }
+                }
+            }
+        }
+
+        let wide = UiState::compute_track_columns(120, false, 10, true);
         assert!(wide.artist > 0 && wide.album > 0);
 
-        let wide_no_album = UiState::compute_track_columns(120, false);
+        let wide_no_album = UiState::compute_track_columns(120, false, 10, false);
         assert!(wide_no_album.artist > 0 && wide_no_album.album == 0);
 
-        let medium = UiState::compute_track_columns(72, true);
+        let medium = UiState::compute_track_columns(72, true, 10, true);
         assert!(medium.artist > 0 && medium.album == 0);
 
-        let narrow = UiState::compute_track_columns(44, true);
+        let narrow = UiState::compute_track_columns(44, false, 10, true);
         assert!(narrow.artist == 0 && narrow.album == 0 && narrow.title >= 8);
     }
 }

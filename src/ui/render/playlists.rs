@@ -42,9 +42,11 @@ impl UiState {
         };
 
         let inner_w = inner.width as usize;
+        let marker_col = 2usize; // "▶ " or "  "
         let dur_col = 8usize;
         let count_col = 10usize;
-        let name_col = inner_w.saturating_sub(4 + count_col + dur_col + 2).max(8);
+        let fixed_cols = marker_col + 1 + count_col + 1 + dur_col;
+        let name_col = inner_w.saturating_sub(fixed_cols).max(8);
 
         if let Some(hdr) = header_area {
             let title_text = if let Some(track_id) = self.playlist_add_track_id {
@@ -54,11 +56,10 @@ impl UiState {
                 )
             } else {
                 format!(
-                    "   {:<name_w$} {:>cnt_w$} {:>dur_w$}",
-                    "Playlist",
+                    "  {} {:>cnt_w$} {:>dur_w$}",
+                    Self::pad_cell("Playlist", name_col),
                     "Tracks",
                     "Duration",
-                    name_w = name_col,
                     cnt_w = count_col,
                     dur_w = dur_col
                 )

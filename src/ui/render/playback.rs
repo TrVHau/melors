@@ -205,26 +205,36 @@ impl UiState {
 
     pub(super) fn draw_edit_tag_popup(&self, f: &mut ratatui::Frame<'_>) {
         let area = f.area();
-        let popup_width = 60u16.min(area.width.saturating_sub(4));
-        let popup_height = 8u16;
+        if area.width < 20 || area.height < 6 {
+            return;
+        }
+        let popup_width = 68u16.min(area.width.saturating_sub(2));
+        let popup_height = 6u16.min(area.height);
         let x = area.x + area.width.saturating_sub(popup_width) / 2;
         let y = area.y + area.height.saturating_sub(popup_height) / 2;
         let popup_area = Rect::new(x, y, popup_width, popup_height);
         let popup_bg = self.theme_modal_bg_color();
         let active_color = self.theme_popup_active_color();
         let inactive_color = self.theme_popup_inactive_color();
+        let value_max_w = (popup_width as usize).saturating_sub(12).max(8);
 
         let field_names = ["Title ", "Artist", "Album "];
         let mut lines: Vec<Line<'_>> = (0..3)
             .map(|i| {
                 let prefix = if self.edit_tag_field == i { "> " } else { "  " };
                 let value_display = if self.edit_tag_field == i {
-                    crate::ui::input::text::format_with_cursor(
+                    let full = crate::ui::input::text::format_with_cursor(
                         &self.edit_tag_inputs[i],
                         self.edit_tag_cursors[i],
+                    );
+                    Self::fit_input_around_cursor(
+                        &full,
+                        &self.edit_tag_inputs[i],
+                        self.edit_tag_cursors[i],
+                        value_max_w,
                     )
                 } else {
-                    self.edit_tag_inputs[i].clone()
+                    Self::truncate_text(&self.edit_tag_inputs[i], value_max_w)
                 };
                 Line::from(vec![
                     Span::styled(
@@ -265,19 +275,22 @@ impl UiState {
                 },
             ),
             Span::styled(
-                rename_label,
+                Self::truncate_text(rename_label, value_max_w),
                 Style::default().fg(self.theme_status_color()).bg(popup_bg),
             ),
         ]));
+
+        let hint = Self::truncate_text(
+            " [Tab] field · [Space] rename · [Enter] save · [Esc] cancel ",
+            popup_width.saturating_sub(2) as usize,
+        );
 
         let paragraph = Paragraph::new(lines)
             .block(
                 Block::default()
                     .borders(Borders::ALL)
                     .title(" Edit Tags ")
-                    .title_bottom(
-                        " [Tab] field  [Space] toggle rename  [Enter] save  [Esc] cancel ",
-                    )
+                    .title_bottom(hint)
                     .style(Style::default().bg(popup_bg))
                     .border_style(Style::default().fg(self.theme_popup_border_color())),
             )
@@ -285,6 +298,37 @@ impl UiState {
 
         f.render_widget(Clear, popup_area);
         f.render_widget(paragraph, popup_area);
+    }
+
+    fn fit_input_around_cursor(
+        formatted: &str,
+        raw: &str,
+        cursor: usize,
+        max_cols: usize,
+    ) -> String {
+        if unicode_width::UnicodeWidthStr::width(formatted) <= max_cols {
+            return formatted.to_string();
+        }
+        let byte_idx = cursor.min(raw.len());
+        let cursor_col = unicode_width::UnicodeWidthStr::width(&raw[..byte_idx]);
+        if cursor_col + 2 <= max_cols {
+            return Self::truncate_text(formatted, max_cols);
+        }
+        // Scroll horizontally so the cursor stays near the right edge of the input window.
+        let skip_cols = (cursor_col + 4).saturating_sub(max_cols);
+        let mut skipped = 0usize;
+        let mut start_byte = 0usize;
+        for (idx, ch) in formatted.char_indices() {
+            if skipped >= skip_cols {
+                start_byte = idx;
+                break;
+            }
+            skipped += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+            start_byte = idx + ch.len_utf8();
+        }
+        let sliced = &formatted[start_byte..];
+        let body = Self::truncate_text(sliced, max_cols.saturating_sub(1));
+        format!("…{body}")
     }
 
     pub(super) fn draw_help_popup(&self, f: &mut ratatui::Frame<'_>) {
