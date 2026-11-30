@@ -3,7 +3,8 @@ use std::fs::OpenOptions;
 use std::io::Write;
 
 const RESERVED_KEYS: &[char] = &[
-    'q', 's', 'r', 'f', 'a', 'e', 'u', 'x', 't', 'n', 'p', 'j', 'k', 'g', 'c', '?',
+    'q', 's', 'r', 'R', 'f', 'a', 'e', 'u', 'x', 't', 'n', 'p', 'j', 'k', 'g', 'G', 'c', 'm', 'w',
+    'W', '1', '2', '3', '4', '/', '?',
 ];
 const PLAYLIST_MODAL_TOGGLE_KEY: char = 'l';
 const LATENCY_LOG_SAMPLE_WINDOW: u64 = 200;
@@ -17,21 +18,35 @@ impl UiState {
         );
     }
 
-    pub fn enter_playlist_modal(&mut self) {
-        self.mode = InputMode::PlaylistModal;
-        self.playlist_modal_visible = true;
+    pub fn enter_playlists_tab(&mut self, app: Option<&App>) {
+        if self.active_tab != ActiveTab::Playlists {
+            self.playlist_return_tab = self.active_tab;
+        }
+        self.active_tab = ActiveTab::Playlists;
         self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
         self.playlist_item_selected = 0;
+        self.playlist_item_scroll_offset = 0;
         self.playlist_rename_input.clear();
         self.playlist_input_cursor = 0;
         self.playlist_add_track_id = None;
+
+        if let Some(app) = app
+            && let Some(last_id) = app.playback_state().last_playlist_id
+            && let Some(pos) = app.playlists().iter().position(|p| p.id == last_id)
+        {
+            self.playlist_selected = pos;
+        }
     }
 
-    pub fn exit_playlist_modal(&mut self) {
-        self.mode = InputMode::Normal;
-        self.playlist_modal_visible = false;
+    pub fn exit_playlists_tab(&mut self) {
+        self.active_tab = if self.playlist_return_tab == ActiveTab::Playlists {
+            ActiveTab::Library
+        } else {
+            self.playlist_return_tab
+        };
         self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
         self.playlist_item_selected = 0;
+        self.playlist_item_scroll_offset = 0;
         self.playlist_rename_input.clear();
         self.playlist_input_cursor = 0;
         self.playlist_add_track_id = None;
@@ -59,7 +74,7 @@ impl UiState {
                     track.title
                 )
             })
-            .unwrap_or_else(|| format!("#{}", track_id))
+            .unwrap_or_else(|| String::from("Unknown Track"))
     }
 
     pub fn move_playlist_selection(&mut self, app: &App, delta: isize) {
@@ -129,19 +144,19 @@ mod tests {
     }
 
     #[test]
-    fn playlist_modal_enter_exit_is_deterministic() {
+    fn playlists_tab_enter_exit_is_deterministic() {
         let mut state = UiState::new();
-        state.enter_playlist_modal();
-        assert_eq!(state.mode, InputMode::PlaylistModal);
-        assert!(state.playlist_modal_visible);
+        state.active_tab = ActiveTab::Favorites;
+        state.enter_playlists_tab(None);
+        assert_eq!(state.active_tab, ActiveTab::Playlists);
+        assert_eq!(state.playlist_return_tab, ActiveTab::Favorites);
         assert_eq!(
             state.playlist_modal_mode,
             PlaylistModalMode::BrowsePlaylists
         );
 
-        state.exit_playlist_modal();
-        assert_eq!(state.mode, InputMode::Normal);
-        assert!(!state.playlist_modal_visible);
+        state.exit_playlists_tab();
+        assert_eq!(state.active_tab, ActiveTab::Favorites);
     }
 
     #[test]

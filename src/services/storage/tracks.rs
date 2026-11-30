@@ -195,6 +195,14 @@ impl Storage {
         Ok(())
     }
 
+    pub fn update_track_duration(&self, track_id: i64, duration_secs: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET duration=?1 WHERE id=?2",
+            params![duration_secs, track_id],
+        )?;
+        Ok(())
+    }
+
     pub fn toggle_favorite(&self, track_id: i64) -> Result<()> {
         self.conn.execute(
             "UPDATE tracks SET favorite = CASE favorite WHEN 0 THEN 1 ELSE 0 END WHERE id=?1",

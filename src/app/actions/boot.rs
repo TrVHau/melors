@@ -19,7 +19,8 @@ impl App {
         let playlists = storage.list_playlists()?;
         let playlist_items_by_id = storage.load_all_playlist_items()?;
         let playback_state = storage.load_playback_state()?;
-        let player = crate::features::player::Player::new()?;
+        let mut player = crate::features::player::Player::new()?;
+        player.apply_audio_settings(playback_state.volume_percent, playback_state.muted);
         let watcher_rx = crate::services::scanner::spawn_watcher_runtime(
             config.music_dir.clone(),
             Duration::from_millis(250),

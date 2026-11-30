@@ -5,15 +5,26 @@ impl Player {
         mixer: &rodio::mixer::Mixer,
         path: &Path,
         start_secs: u64,
-    ) -> Result<RodioPlayer> {
+    ) -> Result<(RodioPlayer, Option<i64>)> {
         let file =
             File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-        let reader = BufReader::new(file);
-        let decoder = Decoder::new(reader).context("failed to decode audio file")?;
-        let source = decoder.skip_duration(Duration::from_secs(start_secs));
+        let mut decoder = Decoder::try_from(file).context("failed to decode audio file")?;
+        let duration_secs = decoder
+            .total_duration()
+            .map(|d| d.as_secs().min(i64::MAX as u64) as i64)
+            .filter(|&secs| secs > 0);
         let player = RodioPlayer::connect_new(mixer);
-        player.append(source);
-        Ok(player)
+        if start_secs > 0 {
+            let start = Duration::from_secs(start_secs);
+            if decoder.try_seek(start).is_ok() {
+                player.append(decoder);
+            } else {
+                player.append(decoder.skip_duration(start));
+            }
+        } else {
+            player.append(decoder);
+        }
+        Ok((player, duration_secs))
     }
 
     fn analyze_file(_path: &Path) -> Result<VisualizerAnalysis> {

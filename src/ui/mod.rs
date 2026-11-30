@@ -16,7 +16,7 @@ use ratatui::backend::CrosstermBackend;
 
 use crate::app::App;
 
-use self::state::{UiState, VisualizerMode};
+use self::state::{ActiveTab, UiState, UiTheme, VisualizerMode};
 
 fn record_first_error<E>(slot: &mut Option<anyhow::Error>, result: std::result::Result<(), E>)
 where
@@ -39,6 +39,9 @@ pub fn run(app: &mut App) -> Result<()> {
     let mut terminal = Terminal::new(backend)?;
 
     let mut ui = UiState::new();
+    ui.theme = UiTheme::from_name(&app.playback_state().theme);
+    ui.visualizer_mode = VisualizerMode::from_name(&app.playback_state().visualizer_mode);
+    ui.active_tab = ActiveTab::from_name(&app.playback_state().active_tab);
     let mut needs_redraw = true;
     let mut last_draw_at = Instant::now();
 
@@ -54,11 +57,6 @@ pub fn run(app: &mut App) -> Result<()> {
                 VisualizerMode::Cava => Duration::from_millis(33),
                 VisualizerMode::CMatrix => Duration::from_millis(66),
                 VisualizerMode::Clock => Duration::from_millis(1000),
-            };
-            let frame_interval = if ui.mode == self::state::InputMode::PlaylistModal {
-                frame_interval.max(Duration::from_millis(120))
-            } else {
-                frame_interval
             };
 
             if needs_redraw || last_draw_at.elapsed() >= frame_interval {

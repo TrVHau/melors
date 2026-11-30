@@ -1,8 +1,51 @@
 use super::*;
 
-#[derive(Debug, Clone, Copy)]
-pub enum FocusPanel {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveTab {
     Library,
+    Favorites,
+    Playlists,
+    Queue,
+}
+
+impl ActiveTab {
+    pub fn from_name(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "favorites" => Self::Favorites,
+            "playlists" => Self::Playlists,
+            "queue" => Self::Queue,
+            _ => Self::Library,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Library => Self::Favorites,
+            Self::Favorites => Self::Playlists,
+            Self::Playlists => Self::Queue,
+            Self::Queue => Self::Library,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Self::Library => Self::Queue,
+            Self::Favorites => Self::Library,
+            Self::Playlists => Self::Favorites,
+            Self::Queue => Self::Playlists,
+        }
+    }
+}
+
+impl fmt::Display for ActiveTab {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Library => write!(f, "Library"),
+            Self::Favorites => write!(f, "Favorites"),
+            Self::Playlists => write!(f, "Playlists"),
+            Self::Queue => write!(f, "Queue"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,7 +53,6 @@ pub enum InputMode {
     Normal,
     Search,
     EditTag,
-    PlaylistModal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +87,21 @@ pub enum UiTheme {
 }
 
 impl UiTheme {
+    pub fn from_name(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "forest" => Self::Forest,
+            "ocean" => Self::Ocean,
+            "rose" => Self::Rose,
+            "cyber" => Self::Cyber,
+            "lava" => Self::Lava,
+            "aurora" => Self::Aurora,
+            "candy" => Self::Candy,
+            "prism" => Self::Prism,
+            "scanline" => Self::Scanline,
+            _ => Self::Neon,
+        }
+    }
+
     pub fn cycle(self) -> Self {
         match self {
             Self::Neon => Self::Forest,
@@ -78,6 +135,17 @@ impl fmt::Display for UiTheme {
     }
 }
 
+impl VisualizerMode {
+    pub fn from_name(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "cava" | "demo bars" => Self::Cava,
+            "clock" => Self::Clock,
+            "cmatrix" => Self::CMatrix,
+            _ => Self::Off,
+        }
+    }
+}
+
 impl fmt::Display for VisualizerMode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -90,7 +158,7 @@ impl fmt::Display for VisualizerMode {
 }
 
 pub struct UiState {
-    pub focus: FocusPanel,
+    pub active_tab: ActiveTab,
     pub mode: InputMode,
     pub theme: UiTheme,
     pub visualizer_mode: VisualizerMode,
@@ -103,15 +171,21 @@ pub struct UiState {
     pub edit_tag_cursors: [usize; 3],
     pub edit_tag_field: usize,
     pub library_selected: usize,
-    pub(super) library_scroll_offset: usize,
+    pub(crate) library_scroll_offset: usize,
+    pub favorites_selected: usize,
+    pub(crate) favorites_scroll_offset: usize,
+    pub queue_selected: usize,
+    pub(crate) queue_scroll_offset: usize,
     pub(crate) last_library_page_size: usize,
     pub help_visible: bool,
     pub status: String,
     pub search_warning: Option<String>,
-    pub playlist_modal_visible: bool,
+    pub playlist_return_tab: ActiveTab,
     pub playlist_modal_mode: PlaylistModalMode,
     pub playlist_selected: usize,
+    pub(crate) playlist_scroll_offset: usize,
     pub playlist_item_selected: usize,
+    pub(crate) playlist_item_scroll_offset: usize,
     pub playlist_rename_input: String,
     pub playlist_input_cursor: usize,
     pub playlist_add_track_id: Option<i64>,
@@ -121,11 +195,8 @@ pub struct UiState {
     pub(super) library_cache_tracks_version: u64,
     pub(super) library_cache_query: String,
     pub(super) library_cache_mode: InputMode,
-    pub(super) library_cache_current_track_id: Option<i64>,
+    pub(super) library_cache_tab: ActiveTab,
     pub library_cached_track_ids: Vec<i64>,
-    pub(super) library_cached_rows: Vec<String>,
-    pub(super) library_render_width: usize,
-    pub(crate) library_cached_render_rows: Vec<String>,
     pub(super) seed_cache_valid: bool,
     pub(super) seed_cached_track_id: Option<i64>,
     pub(super) seed_cached_tracks_version: u64,
@@ -136,7 +207,7 @@ impl UiState {
     pub fn new() -> Self {
         Self::assert_keymap_compatibility();
         Self {
-            focus: FocusPanel::Library,
+            active_tab: ActiveTab::Library,
             mode: InputMode::Normal,
             theme: UiTheme::Neon,
             visualizer_mode: VisualizerMode::Off,
@@ -150,14 +221,20 @@ impl UiState {
             edit_tag_field: 0,
             library_selected: 0,
             library_scroll_offset: 0,
+            favorites_selected: 0,
+            favorites_scroll_offset: 0,
+            queue_selected: 0,
+            queue_scroll_offset: 0,
             last_library_page_size: 10,
             help_visible: false,
             status: String::from("Ready"),
             search_warning: None,
-            playlist_modal_visible: false,
+            playlist_return_tab: ActiveTab::Library,
             playlist_modal_mode: PlaylistModalMode::BrowsePlaylists,
             playlist_selected: 0,
+            playlist_scroll_offset: 0,
             playlist_item_selected: 0,
+            playlist_item_scroll_offset: 0,
             playlist_rename_input: String::new(),
             playlist_input_cursor: 0,
             playlist_add_track_id: None,
@@ -167,15 +244,31 @@ impl UiState {
             library_cache_tracks_version: 0,
             library_cache_query: String::new(),
             library_cache_mode: InputMode::Normal,
-            library_cache_current_track_id: None,
+            library_cache_tab: ActiveTab::Library,
             library_cached_track_ids: Vec::new(),
-            library_cached_rows: Vec::new(),
-            library_render_width: 0,
-            library_cached_render_rows: Vec::new(),
             seed_cache_valid: false,
             seed_cached_track_id: None,
             seed_cached_tracks_version: 0,
             seed_cached_value: 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ActiveTab;
+
+    #[test]
+    fn active_tab_cycles_and_parses() {
+        assert_eq!(ActiveTab::from_name("favorites"), ActiveTab::Favorites);
+        assert_eq!(ActiveTab::from_name("playlists"), ActiveTab::Playlists);
+        assert_eq!(ActiveTab::from_name("queue"), ActiveTab::Queue);
+        assert_eq!(ActiveTab::from_name("unknown"), ActiveTab::Library);
+
+        assert_eq!(ActiveTab::Library.next(), ActiveTab::Favorites);
+        assert_eq!(ActiveTab::Favorites.next(), ActiveTab::Playlists);
+        assert_eq!(ActiveTab::Playlists.next(), ActiveTab::Queue);
+        assert_eq!(ActiveTab::Queue.next(), ActiveTab::Library);
+        assert_eq!(ActiveTab::Library.prev(), ActiveTab::Queue);
     }
 }

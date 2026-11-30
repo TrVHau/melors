@@ -37,6 +37,12 @@ impl Storage {
                 position_secs INTEGER NOT NULL DEFAULT 0,
                 shuffle_enabled INTEGER NOT NULL DEFAULT 0,
                 repeat_mode INTEGER NOT NULL DEFAULT 0,
+                volume_percent INTEGER NOT NULL DEFAULT 100,
+                muted INTEGER NOT NULL DEFAULT 0,
+                theme TEXT NOT NULL DEFAULT 'Neon',
+                visualizer_mode TEXT NOT NULL DEFAULT 'Off',
+                active_tab TEXT NOT NULL DEFAULT 'Library',
+                last_playlist_id INTEGER,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY(current_track_id) REFERENCES tracks(id)
             );
@@ -83,6 +89,32 @@ impl Storage {
         );
         let _ = self.conn.execute(
             "ALTER TABLE tracks ADD COLUMN album_override INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+
+        // Backfill audio and UI preference columns on playback_state for older databases.
+        let _ = self.conn.execute(
+            "ALTER TABLE playback_state ADD COLUMN volume_percent INTEGER NOT NULL DEFAULT 100",
+            [],
+        );
+        let _ = self.conn.execute(
+            "ALTER TABLE playback_state ADD COLUMN muted INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = self.conn.execute(
+            "ALTER TABLE playback_state ADD COLUMN theme TEXT NOT NULL DEFAULT 'Neon'",
+            [],
+        );
+        let _ = self.conn.execute(
+            "ALTER TABLE playback_state ADD COLUMN visualizer_mode TEXT NOT NULL DEFAULT 'Off'",
+            [],
+        );
+        let _ = self.conn.execute(
+            "ALTER TABLE playback_state ADD COLUMN active_tab TEXT NOT NULL DEFAULT 'Library'",
+            [],
+        );
+        let _ = self.conn.execute(
+            "ALTER TABLE playback_state ADD COLUMN last_playlist_id INTEGER",
             [],
         );
         Ok(())

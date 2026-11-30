@@ -32,16 +32,18 @@ impl App {
             std::fs::rename(&old_path, &new_path)?;
         }
 
-        if let Err(err) = crate::services::metadata::write_tag(
-            &new_path,
-            title,
-            if artist.is_empty() {
-                None
-            } else {
-                Some(artist)
-            },
-            if album.is_empty() { None } else { Some(album) },
-        ) {
+        if crate::services::metadata::is_mp3_path(&new_path)
+            && let Err(err) = crate::services::metadata::write_tag(
+                &new_path,
+                title,
+                if artist.is_empty() {
+                    None
+                } else {
+                    Some(artist)
+                },
+                if album.is_empty() { None } else { Some(album) },
+            )
+        {
             if new_path != old_path {
                 let _ = std::fs::rename(&new_path, &old_path);
             }

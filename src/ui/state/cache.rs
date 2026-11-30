@@ -5,152 +5,141 @@ impl UiState {
         self.mode == InputMode::Search
     }
 
-    pub fn visible_track_ids(&mut self, app: &App) -> &[i64] {
-        self.refresh_library_cache(app);
-        &self.library_cached_track_ids
+    pub fn visible_track_ids(&mut self, app: &App) -> Vec<i64> {
+        match self.active_tab {
+            ActiveTab::Queue => app.queue_ids().to_vec(),
+            ActiveTab::Playlists => {
+                if let Some(playlist_id) = self.selected_playlist_id(app) {
+                    app.playlist_items(playlist_id)
+                        .iter()
+                        .filter(|item| !item.is_missing)
+                        .filter_map(|item| item.track_id)
+                        .collect()
+                } else {
+                    Vec::new()
+                }
+            }
+            ActiveTab::Library | ActiveTab::Favorites => {
+                self.refresh_library_cache(app);
+                self.library_cached_track_ids.clone()
+            }
+        }
     }
 
     pub fn selected_track_id(&mut self, app: &App) -> Option<i64> {
-        self.refresh_library_cache(app);
-        if self.library_cached_track_ids.is_empty() {
-            return None;
+        match self.active_tab {
+            ActiveTab::Queue => {
+                let queue = app.queue_ids();
+                if queue.is_empty() {
+                    return None;
+                }
+                queue
+                    .get(min(self.queue_selected, queue.len() - 1))
+                    .copied()
+            }
+            ActiveTab::Playlists => {
+                if self.playlist_modal_mode != PlaylistModalMode::BrowseItems {
+                    return None;
+                }
+                let playlist_id = self.selected_playlist_id(app)?;
+                let items = app.playlist_items(playlist_id);
+                if items.is_empty() {
+                    return None;
+                }
+                let idx = min(self.playlist_item_selected, items.len() - 1);
+                items[idx].track_id.filter(|_| !items[idx].is_missing)
+            }
+            ActiveTab::Library | ActiveTab::Favorites => {
+                self.refresh_library_cache(app);
+                if self.library_cached_track_ids.is_empty() {
+                    return None;
+                }
+                let selected = self.active_track_selection();
+                self.library_cached_track_ids
+                    .get(min(selected, self.library_cached_track_ids.len() - 1))
+                    .copied()
+            }
         }
-        self.library_cached_track_ids
-            .get(min(
-                self.library_selected,
-                self.library_cached_track_ids.len() - 1,
-            ))
-            .copied()
     }
 
-    pub fn ensure_library_rows_for_width(&mut self, app: &App, width: usize) -> usize {
-        self.refresh_library_cache(app);
-        if self.library_render_width != width
-            || self.library_cached_render_rows.len() != self.library_cached_rows.len()
-        {
-            self.library_cached_render_rows = self
-                .library_cached_rows
-                .iter()
-                .map(|row| Self::fixed_width_cell(row, width))
-                .collect();
-            self.library_render_width = width;
-        }
-        self.library_cached_render_rows.len()
-    }
-
-    #[allow(dead_code)]
-    pub fn library_rows_for_width(&mut self, app: &App, width: usize) -> &[String] {
-        self.ensure_library_rows_for_width(app, width);
-        &self.library_cached_render_rows
-    }
-
-    pub(crate) fn library_viewport_range(
-        &mut self,
+    pub(crate) fn viewport_range_with_scroll(
+        selected: usize,
+        scroll_offset: &mut usize,
         rows_len: usize,
         viewport_height: usize,
     ) -> (usize, usize) {
         if rows_len == 0 || viewport_height == 0 {
-            self.library_scroll_offset = 0;
+            *scroll_offset = 0;
             return (0, 0);
         }
 
-        let selected = self.library_selected.min(rows_len - 1);
+        let clamped_selected = selected.min(rows_len - 1);
         let max_offset = rows_len.saturating_sub(viewport_height);
-        let mut offset = self.library_scroll_offset.min(max_offset);
+        let mut offset = (*scroll_offset).min(max_offset);
 
-        if selected < offset {
-            offset = selected;
-        } else if selected >= offset + viewport_height {
-            offset = selected + 1 - viewport_height;
+        if clamped_selected < offset {
+            offset = clamped_selected;
+        } else if clamped_selected >= offset + viewport_height {
+            offset = clamped_selected + 1 - viewport_height;
         }
 
-        self.library_scroll_offset = offset;
+        *scroll_offset = offset;
         let end = (offset + viewport_height).min(rows_len);
         (offset, end)
     }
 
-    pub(super) fn refresh_library_cache(&mut self, app: &App) {
+    pub(crate) fn refresh_library_cache(&mut self, app: &App) {
         let tracks_version = app.tracks_version();
-        let current_track_id = app.playback_state().current_track_id;
         if self.library_cache_tracks_version == tracks_version
             && self.library_cache_query == self.search_input
             && self.library_cache_mode == self.mode
-            && self.library_cache_current_track_id == current_track_id
+            && self.library_cache_tab == self.active_tab
         {
             return;
         }
 
         self.library_cached_track_ids.clear();
-        self.library_cached_rows.clear();
 
         if self.is_filtering_library() {
             self.search_warning = Self::search_warning_for_query(&self.search_input);
             let ids = app
                 .search_track_ids_action(&self.search_input)
                 .unwrap_or_default();
-            self.library_cached_track_ids.reserve(ids.len());
-            self.library_cached_rows.reserve(ids.len());
-            for track_id in ids {
-                if let Some(track) = app.track_by_id(track_id) {
-                    self.library_cached_track_ids.push(track.id);
-                    let marker = if Some(track.id) == current_track_id {
-                        ">"
-                    } else {
-                        " "
-                    };
-                    let favorite = if track.favorite { "*" } else { " " };
-                    self.library_cached_rows.push(format!(
-                        "{}{} #{:04} {} - {}",
-                        marker,
-                        favorite,
-                        track.id,
-                        track.artist.as_deref().unwrap_or("Unknown Artist"),
-                        track.title
-                    ));
+            if self.active_tab == ActiveTab::Favorites {
+                for id in ids {
+                    if app.track_by_id(id).is_some_and(|track| track.favorite) {
+                        self.library_cached_track_ids.push(id);
+                    }
                 }
+            } else {
+                self.library_cached_track_ids = ids;
             }
         } else {
             self.search_warning = None;
             let tracks = app.tracks();
             self.library_cached_track_ids.reserve(tracks.len());
-            self.library_cached_rows.reserve(tracks.len());
             for track in tracks {
+                if self.active_tab == ActiveTab::Favorites && !track.favorite {
+                    continue;
+                }
                 self.library_cached_track_ids.push(track.id);
-                let marker = if Some(track.id) == current_track_id {
-                    ">"
-                } else {
-                    " "
-                };
-                let favorite = if track.favorite { "*" } else { " " };
-                self.library_cached_rows.push(format!(
-                    "{}{} #{:04} {} - {}",
-                    marker,
-                    favorite,
-                    track.id,
-                    track.artist.as_deref().unwrap_or("Unknown Artist"),
-                    track.title
-                ));
             }
         }
 
         self.library_cache_tracks_version = tracks_version;
         self.library_cache_query = self.search_input.clone();
         self.library_cache_mode = self.mode;
-        self.library_cache_current_track_id = current_track_id;
-        self.library_render_width = 0;
-        self.library_cached_render_rows.clear();
+        self.library_cache_tab = self.active_tab;
     }
 
     pub(super) fn invalidate_library_cache(&mut self) {
         self.library_cache_tracks_version = 0;
         self.library_cache_query.clear();
-        self.library_cache_current_track_id = None;
         self.library_scroll_offset = 0;
+        self.favorites_scroll_offset = 0;
         self.library_cached_track_ids.clear();
-        self.library_cached_rows.clear();
-        self.library_render_width = 0;
-        self.library_cached_render_rows.clear();
     }
+
     pub fn cached_track_seed(&mut self, app: &App) -> u64 {
         let current_track_id = app.playback_state().current_track_id;
         let tracks_version = app.tracks_version();
@@ -178,19 +167,6 @@ impl UiState {
         self.seed_cached_value = value;
         value
     }
-
-    fn fixed_width_cell(text: &str, width: usize) -> String {
-        if width == 0 {
-            return String::new();
-        }
-
-        let mut out: String = text.chars().take(width).collect();
-        let used = out.chars().count();
-        if used < width {
-            out.push_str(&" ".repeat(width - used));
-        }
-        out
-    }
 }
 
 #[cfg(test)]
@@ -198,18 +174,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn library_viewport_range_tracks_selection_window() {
-        let mut state = UiState::new();
-        assert_eq!(state.library_viewport_range(0, 10), (0, 0));
-        assert_eq!(state.library_viewport_range(50, 0), (0, 0));
+    fn viewport_range_tracks_selection_window() {
+        let mut offset = 0;
+        assert_eq!(
+            UiState::viewport_range_with_scroll(0, &mut offset, 0, 10),
+            (0, 0)
+        );
+        assert_eq!(
+            UiState::viewport_range_with_scroll(0, &mut offset, 50, 0),
+            (0, 0)
+        );
 
-        state.library_selected = 15;
-        assert_eq!(state.library_viewport_range(50, 10), (6, 16));
-
-        state.library_selected = 10;
-        assert_eq!(state.library_viewport_range(50, 10), (6, 16));
-
-        state.library_selected = 3;
-        assert_eq!(state.library_viewport_range(50, 10), (3, 13));
+        assert_eq!(
+            UiState::viewport_range_with_scroll(15, &mut offset, 50, 10),
+            (6, 16)
+        );
+        assert_eq!(
+            UiState::viewport_range_with_scroll(10, &mut offset, 50, 10),
+            (6, 16)
+        );
+        assert_eq!(
+            UiState::viewport_range_with_scroll(3, &mut offset, 50, 10),
+            (3, 13)
+        );
     }
 }

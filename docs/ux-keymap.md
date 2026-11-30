@@ -2,57 +2,66 @@
 
 This file documents the keymap currently implemented in `src/ui/input/*`.
 
-## Modes
+## Tabs & Modes
 
-- `Normal`: default browsing and playback control.
-- `Search`: query input and filtered library navigation.
-- `EditTag`: edit title/artist/album for the selected track.
-- `PlaylistModal`: manage playlists and playlist items.
+- **Tabs**: `Library` (`1`), `Favorites` (`2`), `Playlists` (`3` / `l`), `Queue` (`4`), cycled via `Tab` / `Shift+Tab`.
+- **Modes**: `Normal` (browsing & playback), `Search` (query input + live filtering), `EditTag` (metadata popup).
 
-## Global (`all modes`)
+## Global (`all browsing tabs`)
 
-- `Alt+0`: visualizer off (low-power)
-- `Alt+1`: visualizer demo bars
+- `Alt+0`: visualizer off (default clean layout)
+- `Alt+1`: visualizer bars
 - `Alt+2`: visualizer clock
 - `Alt+3`: visualizer cmatrix
 - `Alt+T`: cycle theme (`Neon -> Forest -> Ocean -> Rose -> Cyber -> Lava -> Aurora -> Candy -> Prism -> Scanline`)
+- `?`: toggle keybindings help popup
 
 ## Normal Mode
 
-### Navigation
+### Tabs & Navigation
 
 - `q`: quit
+- `1`..`4`: switch to Library / Favorites / Playlists / Queue
+- `Tab` / `Shift+Tab`: next / previous tab
 - `Up` / `Down` or `k` / `j`: selection up/down
 - `PageUp` / `PageDown` or `Ctrl+u` / `Ctrl+d`: page up/down
 - `Home` / `End` or `g` / `G`: jump to top / bottom
 - `c`: jump selection to currently playing track
-- `?`: toggle keybindings help popup
-- `Enter`: play selected track
+- `Enter`: play selected track (sets active context queue on Library/Favorites)
 
 ### Playback
 
 - `Space`: toggle play/pause
 - `n`: next track
-- `p`: previous track
+- `p`: restart current track (if > 3s elapsed) or previous track
 - `Left` / `Right`: seek -5s / +5s
 - `Shift+Left` / `Shift+Right`: seek -10s / +10s
 - `[ / ]`: volume down/up
+- `m`: toggle mute
 - `e`: cycle repeat mode
 - `u`: toggle shuffle
 
-### Library Actions
+### Library, Queue & Tags
 
-- `s`: enter search mode
-- `l`: open playlist modal
-- `r`: rescan library
-- `f`: toggle favorite
-- `a`: open playlist picker for selected/current track
+- `/` or `s`: enter search mode
+- `l`: toggle Playlists tab
+- `r` / `R`: rescan music folder (`R` also works inside Playlists tab)
+- `f`: toggle favorite on selected track
+- `a`: add selected/current track to a playlist (pre-selects last used playlist)
+- `w` / `W`: add selected track to end of queue / queue to play next
 - `t` or `T`: enter tag editor
+
+### Queue Tab
+
+- `Enter`: play selected track in queue
+- `d` / `Delete`: remove selected track from queue
+- `K` / `J`: move selected track up / down in queue
+- `C`: clear queue
 
 ## Search Mode
 
-- `Esc`: back to normal mode
-- `Enter`: play selected search result and exit search mode
+- `Esc`: exit search mode
+- `Enter`: play selected search result (stays in search mode to audition more results)
 - `Up` / `Down` or `Ctrl+p` / `Ctrl+n`, `PageUp` / `PageDown`: move in filtered results
 - `Left` / `Right` / `Home` / `End` / `Ctrl+a` / `Ctrl+e`: move text cursor
 - `Backspace` / `Delete` / `Ctrl+w` / `Ctrl+u`: delete character, word, or before cursor
@@ -67,27 +76,13 @@ This file documents the keymap currently implemented in `src/ui/input/*`.
 - `Backspace` / `Delete` / `Ctrl+w` / `Ctrl+u`: delete character, word, or before cursor
 - any printable char: insert at cursor in active field
 
-## Playlist Modal
-
-Playlist mode uses a short control set:
+## Playlists Tab
 
 - `Up` / `Down` or `k` / `j`: move selection
 - `PageUp` / `PageDown` or `Ctrl+u` / `Ctrl+d`: page up/down
 - `Home` / `End` or `g` / `G`: jump to top / bottom
-- `?`: toggle keybindings help popup
-- `Enter`: open selected playlist, play selected item, or start naming a new playlist from the `+ New playlist` row
-- `a` (from Library/Normal mode): opens playlist picker to choose target playlist for the selected/current track
+- `Enter`: open selected playlist, play selected item, or create a new playlist from `+ New playlist`
 - `d`: remove selected item from the opened playlist
 - `r`: rename selected playlist (from playlist list)
 - `x`: open delete confirmation for selected playlist (from playlist list)
-- `Esc`: go back from items to playlists, or close the playlist modal from playlist list
-
-## Notes
-
-- The old rename mode (`m`, `M`) is no longer active; metadata editing is done via `t`/`T` only.
-- Playlist naming defaults to automatic (`Playlist 1`, `Playlist 2`, ...) and can be changed with `r`.
-- Creating a playlist always asks for the name first; the default suggestion can be edited before pressing `Enter`.
-- In playlist items view, modification is remove-only (`d`); adding is initiated from Library with `a`.
-- Playlist deletion is available from playlist list with `x`, followed by explicit confirmation.
-- Opening or playing a playlist makes that playlist become the current `Up Next` source.
-- Status and header text are intentionally minimal; the UI no longer repeats full key hints on every screen.
+- `Esc`: go back from items to playlists, or return to previous tab

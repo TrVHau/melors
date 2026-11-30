@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
-use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -24,6 +23,7 @@ pub struct Player {
     started_at: Option<Instant>,
     paused: bool,
     volume: f32,
+    muted: bool,
     analysis: VisualizerAnalysis,
     analysis_cache: HashMap<AnalysisCacheKey, VisualizerAnalysis>,
     analysis_cache_order: VecDeque<AnalysisCacheKey>,
@@ -65,6 +65,7 @@ impl Player {
             started_at: None,
             paused: true,
             volume: 1.0,
+            muted: false,
             analysis: VisualizerAnalysis::default(),
             analysis_cache: HashMap::new(),
             analysis_cache_order: VecDeque::new(),

@@ -139,7 +139,7 @@ fn snapshot_mp3_state(
         .filter_map(std::result::Result::ok)
     {
         let path = entry.path();
-        if !entry.file_type().is_file() || !validate::is_mp3(path) {
+        if !entry.file_type().is_file() || !validate::is_supported_audio(path) {
             continue;
         }
 

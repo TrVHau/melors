@@ -9,6 +9,7 @@ pub struct Playlist {
 #[derive(Debug, Clone)]
 pub struct PlaylistItem {
     pub track_id: Option<i64>,
+    #[allow(dead_code)]
     pub original_path: Option<String>,
     pub is_missing: bool,
     pub order_index: i64,

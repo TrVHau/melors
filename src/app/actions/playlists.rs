@@ -197,6 +197,8 @@ impl App {
     ) -> PlaylistActionResult {
         match self.storage.add_playlist_item(playlist_id, track_id) {
             Ok(()) => {
+                self.session.playback_state.last_playlist_id = Some(playlist_id);
+                let _ = self.persist_playback_state();
                 if let Err(err) = self.reload_playlists_cache() {
                     return classify_storage_error("add_playlist_item", err);
                 }
@@ -263,6 +265,9 @@ impl App {
                 if !track_ids.contains(&track_id) {
                     return PlaylistActionResult::NoPlayableItem { playlist_id };
                 }
+
+                self.session.playback_state.last_playlist_id = Some(playlist_id);
+                let _ = self.persist_playback_state();
 
                 match self.play_track(track_id) {
                     Ok(()) => PlaylistActionResult::PlaybackStarted {

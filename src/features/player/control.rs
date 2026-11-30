@@ -1,7 +1,11 @@
 use super::*;
 
 impl Player {
-    pub fn play_file(&mut self, path: &Path, mtime: i64, start_secs: i64) -> Result<()> {
+    fn effective_volume(&self) -> f32 {
+        if self.muted { 0.0 } else { self.volume }
+    }
+
+    pub fn play_file(&mut self, path: &Path, mtime: i64, start_secs: i64) -> Result<Option<i64>> {
         self.poll_analysis_results();
 
         let cache_key = AnalysisCacheKey {
@@ -19,8 +23,9 @@ impl Player {
             }
         }
 
-        let sink = Self::build_sink(self.backend.stream.mixer(), path, start_secs.max(0) as u64)?;
-        sink.set_volume(self.volume);
+        let (sink, probed_duration_secs) =
+            Self::build_sink(self.backend.stream.mixer(), path, start_secs.max(0) as u64)?;
+        sink.set_volume(self.effective_volume());
         self.stop_current();
         self.backend.sink = Some(sink);
         self.current_path = Some(path.to_path_buf());
@@ -28,7 +33,7 @@ impl Player {
         self.base_position_secs = start_secs.max(0);
         self.started_at = Some(Instant::now());
         self.paused = false;
-        Ok(())
+        Ok(probed_duration_secs)
     }
 
     pub fn toggle_pause(&mut self) -> bool {
@@ -47,21 +52,22 @@ impl Player {
         self.paused
     }
 
-    pub fn seek_relative(&mut self, delta_secs: i64) -> Result<i64> {
-        let next = (self.current_position_secs() + delta_secs).max(0);
-        self.seek_to(next)?;
-        Ok(next)
-    }
-
     pub fn seek_to(&mut self, position_secs: i64) -> Result<()> {
+        let target = position_secs.max(0);
+        if let Some(sink) = self.backend.sink.as_ref()
+            && sink.try_seek(Duration::from_secs(target as u64)).is_ok()
+        {
+            self.base_position_secs = target;
+            if !self.paused {
+                self.started_at = Some(Instant::now());
+            }
+            return Ok(());
+        }
+
         let was_paused = self.paused;
         if let Some(path) = self.current_path.clone() {
-            let sink = Self::build_sink(
-                self.backend.stream.mixer(),
-                &path,
-                position_secs.max(0) as u64,
-            )?;
-            sink.set_volume(self.volume);
+            let (sink, _) = Self::build_sink(self.backend.stream.mixer(), &path, target as u64)?;
+            sink.set_volume(self.effective_volume());
             self.stop_current();
             if was_paused {
                 sink.pause();
@@ -72,7 +78,7 @@ impl Player {
                 self.paused = false;
             }
             self.backend.sink = Some(sink);
-            self.base_position_secs = position_secs.max(0);
+            self.base_position_secs = target;
         }
         Ok(())
     }
@@ -97,11 +103,34 @@ impl Player {
         self.paused
     }
 
+    pub fn apply_audio_settings(&mut self, volume_percent: u8, muted: bool) {
+        self.volume = (f32::from(volume_percent.min(150))) / 100.0;
+        self.muted = muted;
+        if let Some(sink) = self.backend.sink.as_ref() {
+            sink.set_volume(self.effective_volume());
+        }
+    }
+
+    pub fn toggle_mute(&mut self) -> bool {
+        self.muted = !self.muted;
+        if let Some(sink) = self.backend.sink.as_ref() {
+            sink.set_volume(self.effective_volume());
+        }
+        self.muted
+    }
+
+    pub fn is_muted(&self) -> bool {
+        self.muted
+    }
+
     pub fn adjust_volume(&mut self, delta: f32) -> u8 {
         let next = (self.volume + delta).clamp(0.0, 1.5);
         self.volume = next;
+        if delta > 0.0 && self.muted {
+            self.muted = false;
+        }
         if let Some(sink) = self.backend.sink.as_ref() {
-            sink.set_volume(self.volume);
+            sink.set_volume(self.effective_volume());
         }
         self.volume_percent()
     }

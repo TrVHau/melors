@@ -3,7 +3,7 @@ use crossterm::event::{self, KeyCode, KeyEvent, KeyModifiers};
 
 use crate::app::App;
 
-use super::state::{InputMode, UiState, VisualizerMode};
+use super::state::{ActiveTab, InputMode, UiState, VisualizerMode};
 
 mod dispatch;
 mod modes;

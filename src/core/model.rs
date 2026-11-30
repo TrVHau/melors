@@ -74,6 +74,12 @@ pub struct PlaybackState {
     pub position_secs: i64,
     pub shuffle_enabled: bool,
     pub repeat_mode: RepeatMode,
+    pub volume_percent: u8,
+    pub muted: bool,
+    pub theme: String,
+    pub visualizer_mode: String,
+    pub active_tab: String,
+    pub last_playlist_id: Option<i64>,
 }
 
 impl Default for PlaybackState {
@@ -83,6 +89,12 @@ impl Default for PlaybackState {
             position_secs: 0,
             shuffle_enabled: false,
             repeat_mode: RepeatMode::Off,
+            volume_percent: 100,
+            muted: false,
+            theme: String::from("Neon"),
+            visualizer_mode: String::from("Off"),
+            active_tab: String::from("Library"),
+            last_playlist_id: None,
         }
     }
 }

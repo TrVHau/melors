@@ -10,13 +10,28 @@ impl UiState {
         self.theme
     }
 
+    pub fn switch_tab(&mut self, app: &mut App, tab: ActiveTab) {
+        if self.active_tab == tab {
+            return;
+        }
+        self.active_tab = tab;
+        self.playlist_add_track_id = None;
+        if tab != ActiveTab::Playlists {
+            self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
+        }
+        self.invalidate_library_cache();
+        let _ = app.set_active_tab_name(&tab.to_string());
+    }
+
     pub fn enter_search_mode(&mut self) {
-        self.focus = FocusPanel::Library;
+        if !matches!(self.active_tab, ActiveTab::Library | ActiveTab::Favorites) {
+            self.active_tab = ActiveTab::Library;
+        }
         self.mode = InputMode::Search;
         self.search_input.clear();
         self.search_cursor = 0;
         self.search_warning = None;
-        self.library_selected = 0;
+        self.set_active_track_selection(0);
         self.invalidate_library_cache();
     }
 
@@ -25,7 +40,7 @@ impl UiState {
         self.search_input.clear();
         self.search_cursor = 0;
         self.search_warning = None;
-        self.library_selected = 0;
+        self.set_active_track_selection(0);
         self.invalidate_library_cache();
     }
 
@@ -49,17 +64,33 @@ impl UiState {
         self.last_library_page_size.max(1)
     }
 
+    pub(crate) fn active_track_selection(&self) -> usize {
+        match self.active_tab {
+            ActiveTab::Favorites => self.favorites_selected,
+            ActiveTab::Queue => self.queue_selected,
+            ActiveTab::Library | ActiveTab::Playlists => self.library_selected,
+        }
+    }
+
+    pub(crate) fn set_active_track_selection(&mut self, index: usize) {
+        match self.active_tab {
+            ActiveTab::Favorites => self.favorites_selected = index,
+            ActiveTab::Queue => self.queue_selected = index,
+            ActiveTab::Library | ActiveTab::Playlists => self.library_selected = index,
+        }
+    }
+
     pub fn move_selection(&mut self, app: &App, delta: isize) {
         let len = self.visible_track_ids(app).len();
 
         if len == 0 {
-            self.library_selected = 0;
+            self.set_active_track_selection(0);
             return;
         }
 
-        let current = self.library_selected as isize;
+        let current = self.active_track_selection() as isize;
         let next = current.saturating_add(delta).clamp(0, len as isize - 1);
-        self.library_selected = next as usize;
+        self.set_active_track_selection(next as usize);
     }
 
     pub fn jump_to_current_track(&mut self, app: &App) -> bool {
@@ -68,7 +99,7 @@ impl UiState {
         };
         let ids = self.visible_track_ids(app);
         if let Some(pos) = ids.iter().position(|&id| id == current_id) {
-            self.library_selected = pos;
+            self.set_active_track_selection(pos);
             true
         } else {
             false

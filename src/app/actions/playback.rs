@@ -33,6 +33,15 @@ impl App {
     }
 
     pub fn prev_track(&mut self) -> Result<()> {
+        if self.player.has_active_sink()
+            && should_restart_instead_of_prev(self.player.current_position_secs())
+        {
+            self.player.seek_to(0)?;
+            self.session.playback_state.position_secs = 0;
+            self.persist_playback_state()?;
+            return Ok(());
+        }
+
         let current_idx = self.current_queue_index().unwrap_or(0);
 
         let Some(prev_idx) = compute_prev_track_index(self.session.queue.len(), current_idx) else {
@@ -44,7 +53,18 @@ impl App {
     }
 
     pub fn seek(&mut self, delta_secs: i64) -> Result<()> {
-        let next = self.player.seek_relative(delta_secs)?;
+        let max_dur = self.current_track().and_then(|track| track.duration_secs);
+        let next = if self.player.has_active_sink() {
+            let candidate = (self.player.current_position_secs() + delta_secs).max(0);
+            let clamped = max_dur.map_or(candidate, |dur| candidate.min(dur.max(0)));
+            self.player.seek_to(clamped)?;
+            clamped
+        } else if self.session.playback_state.current_track_id.is_some() {
+            let candidate = (self.session.playback_state.position_secs + delta_secs).max(0);
+            max_dur.map_or(candidate, |dur| candidate.min(dur.max(0)))
+        } else {
+            return Ok(());
+        };
         self.session.playback_state.position_secs = next;
         self.persist_playback_state()?;
         Ok(())
@@ -86,7 +106,9 @@ impl App {
             }
         }
 
-        self.session.playback_state.position_secs = self.player.current_position_secs();
+        if self.player.has_active_sink() {
+            self.session.playback_state.position_secs = self.player.current_position_secs();
+        }
         self.flush_playback_state(false)?;
         Ok(())
     }
@@ -97,8 +119,48 @@ impl App {
         Ok(self.session.playback_state.repeat_mode)
     }
 
-    pub fn adjust_volume(&mut self, delta: f32) -> u8 {
-        self.player.adjust_volume(delta)
+    pub fn adjust_volume(&mut self, delta: f32) -> Result<u8> {
+        let percent = self.player.adjust_volume(delta);
+        self.session.playback_state.volume_percent = percent;
+        self.session.playback_state.muted = self.player.is_muted();
+        self.persist_playback_state()?;
+        Ok(percent)
+    }
+
+    pub fn toggle_mute(&mut self) -> Result<bool> {
+        let muted = self.player.toggle_mute();
+        self.session.playback_state.muted = muted;
+        self.persist_playback_state()?;
+        Ok(muted)
+    }
+
+    pub fn is_muted(&self) -> bool {
+        self.player.is_muted()
+    }
+
+    pub fn set_theme_name(&mut self, theme: &str) -> Result<()> {
+        if self.session.playback_state.theme != theme {
+            self.session.playback_state.theme = theme.to_string();
+            self.persist_playback_state()?;
+        }
+        Ok(())
+    }
+
+    pub fn set_visualizer_mode_name(&mut self, mode: &str) -> Result<()> {
+        if self.session.playback_state.visualizer_mode != mode {
+            self.session.playback_state.visualizer_mode = mode.to_string();
+            self.persist_playback_state()?;
+        }
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn set_active_tab_name(&mut self, tab: &str) -> Result<()> {
+        if self.session.playback_state.active_tab != tab {
+            self.session.playback_state.active_tab = tab.to_string();
+            self.persist_playback_state()?;
+        }
+        Ok(())
     }
 
     pub fn volume_percent(&self) -> u8 {
@@ -159,14 +221,26 @@ impl App {
         start_at: i64,
         increment_play_count: bool,
     ) -> Result<()> {
-        let Some((path, mtime)) = self
+        let Some((path, mtime, known_duration)) = self
             .track_by_id(track_id)
-            .map(|track| (track.path.clone(), track.mtime))
+            .map(|track| (track.path.clone(), track.mtime, track.duration_secs))
         else {
             return Ok(());
         };
 
-        self.player.play_file(&path, mtime, start_at)?;
+        let probed_duration = self.player.play_file(&path, mtime, start_at)?;
+        if known_duration.is_none()
+            && let Some(duration_secs) = probed_duration
+        {
+            self.storage
+                .update_track_duration(track_id, duration_secs)?;
+            if let Some(&idx) = self.session.track_index_by_id.get(&track_id)
+                && let Some(track) = self.session.tracks.get_mut(idx)
+            {
+                track.duration_secs = Some(duration_secs);
+                self.session.tracks_version = self.session.tracks_version.saturating_add(1);
+            }
+        }
         self.session.playback_state.current_track_id = Some(track_id);
         self.session.playback_state.position_secs = start_at;
         if increment_play_count {
@@ -175,6 +249,10 @@ impl App {
         self.persist_playback_state()?;
         Ok(())
     }
+}
+
+fn should_restart_instead_of_prev(position_secs: i64) -> bool {
+    position_secs > 3
 }
 
 fn compute_next_track_index(
@@ -211,7 +289,9 @@ fn compute_prev_track_index(queue_len: usize, current_idx: usize) -> Option<usiz
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_next_track_index, compute_prev_track_index};
+    use super::{
+        compute_next_track_index, compute_prev_track_index, should_restart_instead_of_prev,
+    };
     use crate::core::model::RepeatMode;
 
     #[test]
@@ -238,5 +318,12 @@ mod tests {
         assert_eq!(compute_prev_track_index(3, 0), Some(0));
         assert_eq!(compute_prev_track_index(3, 2), Some(1));
         assert_eq!(compute_prev_track_index(0, 0), None);
+    }
+
+    #[test]
+    fn prev_track_restarts_when_elapsed_exceeds_three_seconds() {
+        assert!(!should_restart_instead_of_prev(0));
+        assert!(!should_restart_instead_of_prev(3));
+        assert!(should_restart_instead_of_prev(4));
     }
 }

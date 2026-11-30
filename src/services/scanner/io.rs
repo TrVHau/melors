@@ -28,7 +28,7 @@ pub(super) fn scan_entries(
         .filter_map(Result::ok)
     {
         let path = entry.path();
-        if !entry.file_type().is_file() || !validate::is_mp3(path) {
+        if !entry.file_type().is_file() || !validate::is_supported_audio(path) {
             continue;
         }
 
@@ -72,7 +72,7 @@ pub(super) fn scan_dirty_entries(
     for dirty_path in dirty_paths {
         let path = PathBuf::from(dirty_path);
         match fs::metadata(&path) {
-            Ok(meta) if meta.is_file() && validate::is_mp3(&path) => {
+            Ok(meta) if meta.is_file() && validate::is_supported_audio(&path) => {
                 let canonical = canonicalize_or_original(&path);
                 let path_text = canonical.to_string_lossy().to_string();
                 seen_paths.insert(path_text.clone());

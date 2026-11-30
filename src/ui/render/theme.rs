@@ -76,7 +76,7 @@ impl UiState {
         }
     }
 
-    pub(super) fn theme_queue_color(&self) -> Color {
+    pub(super) fn theme_favorite_color(&self) -> Color {
         match self.theme {
             UiTheme::Neon => Color::Yellow,
             UiTheme::Forest => Color::Rgb(190, 230, 160),
@@ -136,14 +136,33 @@ impl UiState {
         }
     }
 
-    pub(super) fn theme_library_panel_bg_color(&self, is_active: bool) -> Color {
-        match (self.theme, is_active) {
-            (UiTheme::Prism, true) => Color::Rgb(46, 20, 66),
-            (UiTheme::Prism, false) => Color::Rgb(24, 14, 42),
-            (UiTheme::Scanline, true) => Color::Rgb(20, 34, 22),
-            (UiTheme::Scanline, false) => Color::Rgb(10, 20, 14),
-            (_, true) => self.theme_panel_alt_bg_color(),
-            (_, false) => self.theme_panel_bg_color(),
+    pub(super) fn theme_title_color(&self) -> Color {
+        match self.theme {
+            UiTheme::Neon => Color::Rgb(232, 232, 246),
+            UiTheme::Forest => Color::Rgb(226, 246, 226),
+            UiTheme::Ocean => Color::Rgb(224, 244, 252),
+            UiTheme::Rose => Color::Rgb(250, 230, 240),
+            UiTheme::Cyber => Color::Rgb(228, 242, 255),
+            UiTheme::Lava => Color::Rgb(255, 232, 214),
+            UiTheme::Aurora => Color::Rgb(226, 252, 240),
+            UiTheme::Candy => Color::Rgb(252, 232, 248),
+            UiTheme::Prism => Color::Rgb(244, 244, 255),
+            UiTheme::Scanline => Color::Rgb(218, 250, 224),
+        }
+    }
+
+    pub(super) fn theme_muted_color(&self) -> Color {
+        match self.theme {
+            UiTheme::Neon => Color::Rgb(130, 130, 160),
+            UiTheme::Forest => Color::Rgb(118, 160, 118),
+            UiTheme::Ocean => Color::Rgb(116, 158, 182),
+            UiTheme::Rose => Color::Rgb(168, 126, 148),
+            UiTheme::Cyber => Color::Rgb(126, 146, 198),
+            UiTheme::Lava => Color::Rgb(186, 130, 102),
+            UiTheme::Aurora => Color::Rgb(124, 176, 158),
+            UiTheme::Candy => Color::Rgb(180, 134, 184),
+            UiTheme::Prism => Color::Rgb(148, 150, 206),
+            UiTheme::Scanline => Color::Rgb(108, 162, 126),
         }
     }
 
@@ -151,14 +170,6 @@ impl UiState {
         match self.theme {
             UiTheme::Prism => Color::Rgb(20, 40, 68),
             UiTheme::Scanline => Color::Rgb(10, 26, 20),
-            _ => self.theme_panel_bg_color(),
-        }
-    }
-
-    pub(super) fn theme_progress_panel_bg_color(&self) -> Color {
-        match self.theme {
-            UiTheme::Prism => Color::Rgb(28, 54, 36),
-            UiTheme::Scanline => Color::Rgb(14, 32, 24),
             _ => self.theme_panel_bg_color(),
         }
     }
@@ -176,22 +187,6 @@ impl UiState {
             UiTheme::Prism => Color::Rgb(36, 26, 58),
             UiTheme::Scanline => Color::Rgb(14, 28, 18),
             _ => self.theme_panel_alt_bg_color(),
-        }
-    }
-
-    pub(super) fn theme_modal_border_color(&self) -> Color {
-        match self.theme {
-            UiTheme::Prism => Color::Rgb(255, 126, 214),
-            UiTheme::Scanline => Color::Rgb(118, 255, 120),
-            _ => self.theme_library_color(),
-        }
-    }
-
-    pub(super) fn theme_modal_highlight_color(&self) -> Color {
-        match self.theme {
-            UiTheme::Prism => Color::Rgb(120, 232, 255),
-            UiTheme::Scanline => Color::Rgb(142, 255, 164),
-            _ => self.theme_header_color(),
         }
     }
 
