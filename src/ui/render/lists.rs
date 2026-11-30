@@ -4,6 +4,9 @@ impl UiState {
     pub(super) fn draw_library(&mut self, f: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         let content_width = area.width.saturating_sub(4) as usize;
         let viewport_height = area.height.saturating_sub(2) as usize;
+        if viewport_height > 0 {
+            self.last_library_page_size = viewport_height;
+        }
         let rows_len = self.ensure_library_rows_for_width(app, content_width);
         if rows_len == 0 {
             self.library_selected = 0;

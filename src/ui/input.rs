@@ -9,3 +9,4 @@ mod dispatch;
 mod modes;
 mod normal;
 mod selection;
+pub(super) mod text;

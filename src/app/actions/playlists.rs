@@ -114,12 +114,29 @@ impl PlaylistActionResult {
 }
 
 impl App {
-    pub fn create_playlist_action(&self, name: &str) -> PlaylistActionResult {
+    pub fn playlists(&self) -> &[crate::services::storage::Playlist] {
+        &self.session.playlists
+    }
+
+    pub fn playlist_items(&self, playlist_id: i64) -> &[crate::services::storage::PlaylistItem] {
+        self.session
+            .playlist_items_by_id
+            .get(&playlist_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    pub fn create_playlist_action(&mut self, name: &str) -> PlaylistActionResult {
         match self.storage.create_playlist(name) {
-            Ok(playlist_id) => PlaylistActionResult::PlaylistCreated {
-                playlist_id,
-                name: name.trim().to_string(),
-            },
+            Ok(playlist_id) => {
+                if let Err(err) = self.reload_playlists_cache() {
+                    return classify_storage_error("create_playlist", err);
+                }
+                PlaylistActionResult::PlaylistCreated {
+                    playlist_id,
+                    name: name.trim().to_string(),
+                }
+            }
             Err(err) => classify_storage_error("create_playlist", err),
         }
     }
@@ -127,6 +144,9 @@ impl App {
     pub fn delete_playlist_action(&mut self, playlist_id: i64) -> PlaylistActionResult {
         match self.storage.delete_playlist(playlist_id) {
             Ok(()) => {
+                if let Err(err) = self.reload_playlists_cache() {
+                    return classify_storage_error("delete_playlist", err);
+                }
                 if self.session.active_playlist_id == Some(playlist_id) {
                     self.clear_active_playlist_context();
                     if let Err(err) = self.rebuild_queue() {
@@ -142,6 +162,9 @@ impl App {
     pub fn rename_playlist_action(&mut self, playlist_id: i64, name: &str) -> PlaylistActionResult {
         match self.storage.rename_playlist(playlist_id, name) {
             Ok(()) => {
+                if let Err(err) = self.reload_playlists_cache() {
+                    return classify_storage_error("rename_playlist", err);
+                }
                 if self.session.active_playlist_id == Some(playlist_id) {
                     self.session.active_playlist_name = Some(name.trim().to_string());
                 }
@@ -154,15 +177,17 @@ impl App {
         }
     }
 
+    #[allow(dead_code)]
     pub fn list_playlists_action(&self) -> Result<Vec<crate::services::storage::Playlist>> {
-        self.storage.list_playlists()
+        Ok(self.session.playlists.clone())
     }
 
+    #[allow(dead_code)]
     pub fn list_playlist_items_action(
         &self,
         playlist_id: i64,
     ) -> Result<Vec<crate::services::storage::PlaylistItem>> {
-        self.storage.load_playlist_items(playlist_id)
+        Ok(self.playlist_items(playlist_id).to_vec())
     }
 
     pub fn add_playlist_item_action(
@@ -172,6 +197,9 @@ impl App {
     ) -> PlaylistActionResult {
         match self.storage.add_playlist_item(playlist_id, track_id) {
             Ok(()) => {
+                if let Err(err) = self.reload_playlists_cache() {
+                    return classify_storage_error("add_playlist_item", err);
+                }
                 if let Err(err) = self.sync_active_playlist_queue_if_needed(playlist_id) {
                     return classify_storage_error("add_playlist_item", err);
                 }
@@ -191,6 +219,9 @@ impl App {
     ) -> PlaylistActionResult {
         match self.storage.remove_playlist_item(playlist_id, order_index) {
             Ok(()) => {
+                if let Err(err) = self.reload_playlists_cache() {
+                    return classify_storage_error("remove_playlist_item", err);
+                }
                 if let Err(err) = self.sync_active_playlist_queue_if_needed(playlist_id) {
                     return classify_storage_error("remove_playlist_item", err);
                 }
@@ -208,26 +239,23 @@ impl App {
         playlist_id: i64,
         selected_index: Option<usize>,
     ) -> PlaylistActionResult {
-        let items = match self.storage.load_playlist_items(playlist_id) {
-            Ok(items) => items,
-            Err(err) => return classify_storage_error("play_from_playlist", err),
-        };
-
         let start = selected_index.unwrap_or(0);
-        let playable_track_id = resolve_playable_track_id(&items, start, |track_id| {
-            self.track_by_id(track_id).is_some()
-        });
+        let playable_track_id = {
+            let items = self.playlist_items(playlist_id);
+            resolve_playable_track_id(items, start, |track_id| {
+                self.track_by_id(track_id).is_some()
+            })
+        };
 
         let Some(track_id) = playable_track_id else {
             return PlaylistActionResult::NoPlayableItem { playlist_id };
         };
 
         let playlist_name = self
-            .storage
-            .list_playlists()
-            .ok()
-            .and_then(|playlists| playlists.into_iter().find(|p| p.id == playlist_id))
-            .map(|playlist| playlist.name)
+            .playlists()
+            .iter()
+            .find(|p| p.id == playlist_id)
+            .map(|playlist| playlist.name.clone())
             .unwrap_or_else(|| format!("Playlist {}", playlist_id));
 
         match self.activate_playlist_queue(playlist_id, playlist_name) {

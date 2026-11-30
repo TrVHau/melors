@@ -67,7 +67,11 @@ music_dir = "/home/you/Music/melors"
 ### App and Navigation
 
 - `q`: quit
-- `Up` / `Down`: move selection
+- `Up` / `Down` or `k` / `j`: move selection
+- `PageUp` / `PageDown` or `Ctrl+u` / `Ctrl+d`: page up/down
+- `Home` / `End` or `g` / `G`: jump to top / bottom
+- `c`: jump selection to currently playing track
+- `?`: toggle keybindings help popup
 - `Enter`: play selected track
 
 ### Playback
@@ -81,7 +85,7 @@ music_dir = "/home/you/Music/melors"
 
 ### Library
 
-- `s`: search mode
+- `s`: search mode (supports `artist:`, `album:`, `fav:` filters and fuzzy search)
 - `r`: rescan music directory
 - `f`: toggle favorite on selected track
 - `a`: open playlist picker to add selected (or currently playing) track
@@ -92,7 +96,7 @@ music_dir = "/home/you/Music/melors"
 
 Tag editor:
 
-- `Tab`: next field
+- `Tab` / `Shift+Tab`: next / previous field
 - `Enter`: save
 - `Esc`: cancel
 

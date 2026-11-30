@@ -1,32 +1,26 @@
 use super::*;
+use crate::ui::input::text::{self, TextEditResult};
 use crate::ui::state::PlaylistModalMode;
 
 impl UiState {
-    fn accepts_plain_text(key: KeyEvent) -> bool {
-        !key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT)
-    }
-
-    fn create_playlist_with_name(&mut self, app: &mut App, name: &str) -> Result<Option<i64>> {
+    fn create_playlist_with_name(&mut self, app: &mut App, name: &str) -> Option<i64> {
         let msg = app.create_playlist_action(name).status_message();
         self.status = msg.text;
         if msg.code != "playlist.created" {
-            return Ok(None);
+            return None;
         }
 
-        let playlists = app.list_playlists_action()?;
+        let playlists = app.playlists();
         if playlists.is_empty() {
             self.status = String::from("Create playlist failed");
-            return Ok(None);
+            return None;
         }
         self.playlist_selected = playlists.len() - 1;
-        Ok(playlists.last().map(|p| p.id))
+        playlists.last().map(|p| p.id)
     }
 
-    fn default_playlist_name(&self, app: &App) -> Result<String> {
-        Ok(format!(
-            "Playlist {}",
-            app.list_playlists_action()?.len() + 1
-        ))
+    fn default_playlist_name(&self, app: &App) -> String {
+        format!("Playlist {}", app.playlists().len() + 1)
     }
 
     pub(super) fn resolve_track_for_playlist_add(&mut self, app: &mut App) -> Option<i64> {
@@ -35,18 +29,27 @@ impl UiState {
         selected_library_track.or(current_playing_track)
     }
 
-    fn handle_create_playlist_mode(&mut self, app: &mut App, key: KeyEvent) -> Result<()> {
+    fn clear_playlist_text_input(&mut self) {
+        self.playlist_rename_input.clear();
+        self.playlist_input_cursor = 0;
+    }
+
+    fn set_playlist_text_input(&mut self, value: String) {
+        self.playlist_input_cursor = value.len();
+        self.playlist_rename_input = value;
+    }
+
+    fn handle_create_playlist_mode(&mut self, app: &mut App, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => {
                 self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
-                self.playlist_rename_input.clear();
+                self.clear_playlist_text_input();
                 self.status = String::from("Create playlist cancelled");
             }
             KeyCode::Enter => {
                 let requested_name = self.playlist_rename_input.trim().to_string();
-                let Some(playlist_id) = self.create_playlist_with_name(app, &requested_name)?
-                else {
-                    return Ok(());
+                let Some(playlist_id) = self.create_playlist_with_name(app, &requested_name) else {
+                    return;
                 };
 
                 if let Some(track_id) = self.playlist_add_track_id {
@@ -58,34 +61,32 @@ impl UiState {
                 } else {
                     self.playlist_modal_mode = PlaylistModalMode::BrowseItems;
                     self.playlist_item_selected = 0;
-                    self.playlist_rename_input.clear();
+                    self.clear_playlist_text_input();
                 }
             }
-            KeyCode::Backspace => {
-                self.playlist_rename_input.pop();
+            _ => {
+                let _ = text::apply_text_edit_key(
+                    &mut self.playlist_rename_input,
+                    &mut self.playlist_input_cursor,
+                    key,
+                );
             }
-            KeyCode::Char(c) if Self::accepts_plain_text(key) => {
-                self.playlist_rename_input.push(c);
-            }
-            _ => {}
         }
-
-        Ok(())
     }
 
-    fn handle_rename_playlist_mode(&mut self, app: &mut App, key: KeyEvent) -> Result<()> {
+    fn handle_rename_playlist_mode(&mut self, app: &mut App, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => {
                 self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
-                self.playlist_rename_input.clear();
+                self.clear_playlist_text_input();
                 self.status = String::from("Rename cancelled");
             }
             KeyCode::Enter => {
-                let Some(playlist_id) = self.selected_playlist_id(app)? else {
+                let Some(playlist_id) = self.selected_playlist_id(app) else {
                     self.status = String::from("No playlist selected");
                     self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
-                    self.playlist_rename_input.clear();
-                    return Ok(());
+                    self.clear_playlist_text_input();
+                    return;
                 };
 
                 let msg = app
@@ -93,56 +94,53 @@ impl UiState {
                     .status_message();
                 self.status = msg.text;
                 self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
-                self.playlist_rename_input.clear();
+                self.clear_playlist_text_input();
             }
-            KeyCode::Backspace => {
-                self.playlist_rename_input.pop();
+            _ => {
+                let _ = text::apply_text_edit_key(
+                    &mut self.playlist_rename_input,
+                    &mut self.playlist_input_cursor,
+                    key,
+                );
             }
-            KeyCode::Char(c) if Self::accepts_plain_text(key) => {
-                self.playlist_rename_input.push(c);
-            }
-            _ => {}
         }
-
-        Ok(())
     }
 
-    fn handle_delete_playlist_confirmation(&mut self, app: &mut App, key: KeyEvent) -> Result<()> {
+    fn handle_delete_playlist_confirmation(&mut self, app: &mut App, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => {
                 self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
                 self.status = String::from("Delete cancelled");
             }
             KeyCode::Enter | KeyCode::Char('x') => {
-                let Some(playlist_id) = self.selected_playlist_id(app)? else {
+                let Some(playlist_id) = self.selected_playlist_id(app) else {
                     self.status = String::from("Select a playlist to delete");
                     self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
-                    return Ok(());
+                    return;
                 };
 
                 let msg = app.delete_playlist_action(playlist_id).status_message();
                 self.status = msg.text;
 
-                let playlists_len = app.list_playlists_action()?.len();
+                let playlists_len = app.playlists().len();
                 self.playlist_selected = self.playlist_selected.min(playlists_len);
                 self.playlist_item_selected = 0;
                 self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
             }
             _ => {}
         }
-
-        Ok(())
     }
 
-    fn handle_playlist_browse_enter(&mut self, app: &mut App) -> Result<()> {
+    fn handle_playlist_browse_enter(&mut self, app: &mut App) {
         if let Some(track_id) = self.playlist_add_track_id {
-            let playlist_id = if let Some(playlist_id) = self.selected_playlist_id(app)? {
+            let playlist_id = if let Some(playlist_id) = self.selected_playlist_id(app) {
                 playlist_id
             } else {
-                self.playlist_rename_input = self.default_playlist_name(app)?;
+                let default_name = self.default_playlist_name(app);
+                self.set_playlist_text_input(default_name);
                 self.playlist_modal_mode = PlaylistModalMode::CreatePlaylist;
                 self.status = String::from("Name the new playlist");
-                return Ok(());
+                return;
             };
 
             let msg = app
@@ -150,32 +148,31 @@ impl UiState {
                 .status_message();
             self.status = format!("{} (#{} <- #{})", msg.text, playlist_id, track_id);
             self.exit_playlist_modal();
-            return Ok(());
+            return;
         }
 
-        if let Some(playlist_id) = self.selected_playlist_id(app)? {
+        if let Some(playlist_id) = self.selected_playlist_id(app) {
             self.playlist_modal_mode = PlaylistModalMode::BrowseItems;
             self.playlist_item_selected = 0;
             self.status = format!("Opened playlist #{}", playlist_id);
         } else {
-            self.playlist_rename_input = self.default_playlist_name(app)?;
+            let default_name = self.default_playlist_name(app);
+            self.set_playlist_text_input(default_name);
             self.playlist_modal_mode = PlaylistModalMode::CreatePlaylist;
             self.status = String::from("Name the new playlist");
         }
-
-        Ok(())
     }
 
-    fn remove_selected_playlist_item(&mut self, app: &mut App) -> Result<()> {
-        let Some(playlist_id) = self.selected_playlist_id(app)? else {
+    fn remove_selected_playlist_item(&mut self, app: &mut App) {
+        let Some(playlist_id) = self.selected_playlist_id(app) else {
             self.status = String::from("No playlist selected");
-            return Ok(());
+            return;
         };
 
-        let items = app.list_playlist_items_action(playlist_id)?;
+        let items = app.playlist_items(playlist_id);
         if items.is_empty() {
             self.status = String::from("Playlist is empty");
-            return Ok(());
+            return;
         }
 
         let idx = self.playlist_item_selected.min(items.len() - 1);
@@ -185,51 +182,46 @@ impl UiState {
             .status_message();
         self.status = msg.text;
 
-        let remaining = app.list_playlist_items_action(playlist_id)?.len();
+        let remaining = app.playlist_items(playlist_id).len();
         self.playlist_item_selected = if remaining == 0 {
             0
         } else {
             self.playlist_item_selected.min(remaining - 1)
         };
-
-        Ok(())
     }
 
-    fn start_playlist_rename(&mut self, app: &mut App) -> Result<()> {
-        let Some(playlist_id) = self.selected_playlist_id(app)? else {
+    fn start_playlist_rename(&mut self, app: &App) {
+        let Some(playlist_id) = self.selected_playlist_id(app) else {
             self.status = String::from("Select a playlist to rename");
-            return Ok(());
+            return;
         };
 
-        let playlists = app.list_playlists_action()?;
-        if let Some(playlist) = playlists.iter().find(|p| p.id == playlist_id) {
-            self.playlist_rename_input = playlist.name.clone();
+        if let Some(playlist) = app.playlists().iter().find(|p| p.id == playlist_id) {
+            self.set_playlist_text_input(playlist.name.clone());
             self.playlist_modal_mode = PlaylistModalMode::RenamePlaylist;
             self.status = format!("Rename playlist #{}", playlist_id);
         }
-
-        Ok(())
     }
 
-    fn request_delete_selected_playlist(&mut self, app: &mut App) -> Result<()> {
+    fn request_delete_selected_playlist(&mut self, app: &App) {
         if self.playlist_add_track_id.is_some() {
-            return Ok(());
+            return;
         }
 
-        let Some(playlist_id) = self.selected_playlist_id(app)? else {
+        let Some(playlist_id) = self.selected_playlist_id(app) else {
             self.status = String::from("Select a playlist to delete");
-            return Ok(());
+            return;
         };
 
         let playlist_name = app
-            .list_playlists_action()?
-            .into_iter()
+            .playlists()
+            .iter()
             .find(|playlist| playlist.id == playlist_id)
-            .map(|playlist| playlist.name)
+            .map(|playlist| playlist.name.as_str())
+            .map(ToOwned::to_owned)
             .unwrap_or_else(|| format!("#{}", playlist_id));
         self.playlist_modal_mode = PlaylistModalMode::ConfirmDeletePlaylist;
         self.status = format!("Delete playlist {}?", playlist_name);
-        Ok(())
     }
 
     pub(crate) fn step_edit_tag_field(&mut self, forward: bool) {
@@ -238,6 +230,9 @@ impl UiState {
         } else {
             (self.edit_tag_field + 2) % 3
         };
+        let field = self.edit_tag_field;
+        self.edit_tag_cursors[field] =
+            text::clamp_cursor(&self.edit_tag_inputs[field], self.edit_tag_cursors[field]);
     }
 
     pub(super) fn handle_edit_tag_input(&mut self, app: &mut App, key: KeyEvent) -> Result<bool> {
@@ -274,18 +269,20 @@ impl UiState {
                     }
                 }
             }
-            KeyCode::Backspace => {
-                self.edit_tag_inputs[self.edit_tag_field].pop();
+            _ => {
+                let field = self.edit_tag_field;
+                let _ = text::apply_text_edit_key(
+                    &mut self.edit_tag_inputs[field],
+                    &mut self.edit_tag_cursors[field],
+                    key,
+                );
             }
-            KeyCode::Char(c) if Self::accepts_plain_text(key) => {
-                self.edit_tag_inputs[self.edit_tag_field].push(c);
-            }
-            _ => {}
         }
         Ok(false)
     }
 
     pub(super) fn handle_search_input(&mut self, app: &mut App, key: KeyEvent) -> Result<bool> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Esc => {
                 self.exit_search_mode();
@@ -296,21 +293,38 @@ impl UiState {
                 self.exit_search_mode();
                 self.status = String::from("Play from search results");
             }
-            KeyCode::Backspace => {
-                self.search_input.pop();
-                self.library_selected = 0;
-                self.search_warning = Self::search_warning_for_query(&self.search_input);
-            }
             KeyCode::Down => self.move_selection(app, 1),
             KeyCode::Up => self.move_selection(app, -1),
-            KeyCode::Char(c) if Self::accepts_plain_text(key) => {
-                self.search_input.push(c);
-                self.library_selected = 0;
-                self.search_warning = Self::search_warning_for_query(&self.search_input);
+            KeyCode::Char('n') if ctrl => self.move_selection(app, 1),
+            KeyCode::Char('p') if ctrl => self.move_selection(app, -1),
+            KeyCode::PageDown => {
+                let step = self.library_page_step() as isize;
+                self.move_selection(app, step);
             }
-            _ => {}
+            KeyCode::PageUp => {
+                let step = self.library_page_step() as isize;
+                self.move_selection(app, -step);
+            }
+            _ => {
+                if text::apply_text_edit_key(&mut self.search_input, &mut self.search_cursor, key)
+                    == TextEditResult::Modified
+                {
+                    self.library_selected = 0;
+                    self.search_warning = Self::search_warning_for_query(&self.search_input);
+                }
+            }
         }
         Ok(false)
+    }
+
+    fn move_active_playlist_list(&mut self, app: &App, delta: isize) {
+        match self.playlist_modal_mode {
+            PlaylistModalMode::BrowsePlaylists => self.move_playlist_selection(app, delta),
+            PlaylistModalMode::BrowseItems => self.move_playlist_item_selection(app, delta),
+            PlaylistModalMode::CreatePlaylist
+            | PlaylistModalMode::RenamePlaylist
+            | PlaylistModalMode::ConfirmDeletePlaylist => {}
+        }
     }
 
     pub(super) fn handle_playlist_modal_input(
@@ -319,20 +333,21 @@ impl UiState {
         key: KeyEvent,
     ) -> Result<bool> {
         if self.playlist_modal_mode == PlaylistModalMode::CreatePlaylist {
-            self.handle_create_playlist_mode(app, key)?;
+            self.handle_create_playlist_mode(app, key);
             return Ok(false);
         }
 
         if self.playlist_modal_mode == PlaylistModalMode::RenamePlaylist {
-            self.handle_rename_playlist_mode(app, key)?;
+            self.handle_rename_playlist_mode(app, key);
             return Ok(false);
         }
 
         if self.playlist_modal_mode == PlaylistModalMode::ConfirmDeletePlaylist {
-            self.handle_delete_playlist_confirmation(app, key)?;
+            self.handle_delete_playlist_confirmation(app, key);
             return Ok(false);
         }
 
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Esc => match self.playlist_modal_mode {
                 PlaylistModalMode::BrowseItems => {
@@ -348,30 +363,48 @@ impl UiState {
                 PlaylistModalMode::RenamePlaylist => unreachable!(),
                 PlaylistModalMode::ConfirmDeletePlaylist => unreachable!(),
             },
-            KeyCode::Char('l') => {
+            KeyCode::Char('l') if !ctrl => {
                 self.exit_playlist_modal();
                 self.status = String::from("Closed playlist modal");
             }
-            KeyCode::Down => {
-                if self.playlist_modal_mode == PlaylistModalMode::BrowsePlaylists {
-                    self.move_playlist_selection(app, 1)?;
-                } else if self.playlist_modal_mode == PlaylistModalMode::BrowseItems {
-                    self.move_playlist_item_selection(app, 1)?;
-                }
+            KeyCode::Char('?') if !ctrl => {
+                self.help_visible = true;
+                self.status = String::from("Help");
             }
-            KeyCode::Up => {
-                if self.playlist_modal_mode == PlaylistModalMode::BrowsePlaylists {
-                    self.move_playlist_selection(app, -1)?;
-                } else if self.playlist_modal_mode == PlaylistModalMode::BrowseItems {
-                    self.move_playlist_item_selection(app, -1)?;
-                }
+            KeyCode::Down | KeyCode::Char('j') if !ctrl => {
+                self.move_active_playlist_list(app, 1);
+            }
+            KeyCode::Up | KeyCode::Char('k') if !ctrl => {
+                self.move_active_playlist_list(app, -1);
+            }
+            KeyCode::PageDown => {
+                let step = self.library_page_step() as isize;
+                self.move_active_playlist_list(app, step);
+            }
+            KeyCode::Char('d') if ctrl => {
+                let step = self.library_page_step() as isize;
+                self.move_active_playlist_list(app, step);
+            }
+            KeyCode::PageUp => {
+                let step = self.library_page_step() as isize;
+                self.move_active_playlist_list(app, -step);
+            }
+            KeyCode::Char('u') if ctrl => {
+                let step = self.library_page_step() as isize;
+                self.move_active_playlist_list(app, -step);
+            }
+            KeyCode::Home | KeyCode::Char('g') if !ctrl => {
+                self.move_active_playlist_list(app, isize::MIN);
+            }
+            KeyCode::End | KeyCode::Char('G') if !ctrl => {
+                self.move_active_playlist_list(app, isize::MAX);
             }
             KeyCode::Enter => match self.playlist_modal_mode {
                 PlaylistModalMode::BrowsePlaylists => {
-                    self.handle_playlist_browse_enter(app)?;
+                    self.handle_playlist_browse_enter(app);
                 }
                 PlaylistModalMode::BrowseItems => {
-                    let Some(playlist_id) = self.selected_playlist_id(app)? else {
+                    let Some(playlist_id) = self.selected_playlist_id(app) else {
                         self.status = String::from("No playlist selected");
                         return Ok(false);
                     };
@@ -386,23 +419,23 @@ impl UiState {
                 PlaylistModalMode::RenamePlaylist => unreachable!(),
                 PlaylistModalMode::ConfirmDeletePlaylist => unreachable!(),
             },
-            KeyCode::Char('d') => {
+            KeyCode::Char('d') if !ctrl => {
                 if self.playlist_modal_mode != PlaylistModalMode::BrowseItems {
                     return Ok(false);
                 }
-                self.remove_selected_playlist_item(app)?;
+                self.remove_selected_playlist_item(app);
             }
-            KeyCode::Char('r') => {
+            KeyCode::Char('r') if !ctrl => {
                 if self.playlist_modal_mode != PlaylistModalMode::BrowsePlaylists {
                     return Ok(false);
                 }
-                self.start_playlist_rename(app)?;
+                self.start_playlist_rename(app);
             }
-            KeyCode::Char('x') => {
+            KeyCode::Char('x') if !ctrl => {
                 if self.playlist_modal_mode != PlaylistModalMode::BrowsePlaylists {
                     return Ok(false);
                 }
-                self.request_delete_selected_playlist(app)?;
+                self.request_delete_selected_playlist(app);
             }
             _ => {}
         }

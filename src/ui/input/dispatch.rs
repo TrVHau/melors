@@ -11,6 +11,17 @@ impl UiState {
             return Ok(false);
         }
 
+        if self.help_visible {
+            if matches!(
+                key.code,
+                KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') | KeyCode::Enter
+            ) {
+                self.help_visible = false;
+                self.status = String::from("Closed help");
+            }
+            return Ok(false);
+        }
+
         let should_quit = match self.mode {
             InputMode::Search => self.handle_search_input(app, key)?,
             InputMode::EditTag => self.handle_edit_tag_input(app, key)?,

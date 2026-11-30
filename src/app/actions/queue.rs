@@ -57,9 +57,9 @@ impl App {
         playlist_id: i64,
         playlist_name: String,
     ) -> Result<Vec<i64>> {
-        let items = self.storage.load_playlist_items(playlist_id)?;
-        let track_ids: Vec<i64> = items
-            .into_iter()
+        let track_ids: Vec<i64> = self
+            .playlist_items(playlist_id)
+            .iter()
             .filter(|item| !item.is_missing)
             .filter_map(|item| item.track_id)
             .filter(|track_id| self.track_by_id(*track_id).is_some())

@@ -1,10 +1,11 @@
 use super::*;
 
-const NORMAL_STATUS_HINT: &str = "Up/Down Move | Enter Play | l Playlist | s Search | q Quit";
+const NORMAL_STATUS_HINT: &str =
+    "Up/Down/j/k Move | Enter Play | l Playlist | s Search | ? Help | q Quit";
 const SEARCH_STATUS_HINT: &str = "Up/Down Move | Enter Play | Esc Exit";
 const PLAYLIST_STATUS_HINT: &str =
-    "Up/Down Move | Enter Open/Create | d Remove | r Rename | x Delete | Esc Back/Close";
-const EDIT_TAG_STATUS_HINT: &str = "Tab Next | Enter Save | Esc Cancel";
+    "Up/Down/j/k Move | Enter Open/Create | d Remove | r Rename | x Delete | ? Help | Esc Back";
+const EDIT_TAG_STATUS_HINT: &str = "Tab/Shift+Tab Field | Enter Save | Esc Cancel";
 
 impl UiState {
     fn current_track_label(&self, app: &App) -> String {
@@ -80,13 +81,14 @@ impl UiState {
         match self.mode {
             InputMode::Normal => format!(" {} | {} ", self.status, NORMAL_STATUS_HINT),
             InputMode::Search => {
+                let query = crate::ui::input::text::format_with_cursor(
+                    &self.search_input,
+                    self.search_cursor,
+                );
                 if let Some(warning) = &self.search_warning {
-                    format!(
-                        " /{}_ | ! {} | {} ",
-                        self.search_input, warning, SEARCH_STATUS_HINT
-                    )
+                    format!(" /{} | ! {} | {} ", query, warning, SEARCH_STATUS_HINT)
                 } else {
-                    format!(" /{}_ | {} ", self.search_input, SEARCH_STATUS_HINT)
+                    format!(" /{} | {} ", query, SEARCH_STATUS_HINT)
                 }
             }
             InputMode::PlaylistModal => {
@@ -94,9 +96,12 @@ impl UiState {
             }
             InputMode::EditTag => {
                 let field_name = ["Title", "Artist", "Album"][self.edit_tag_field];
-                let value = &self.edit_tag_inputs[self.edit_tag_field];
+                let value = crate::ui::input::text::format_with_cursor(
+                    &self.edit_tag_inputs[self.edit_tag_field],
+                    self.edit_tag_cursors[self.edit_tag_field],
+                );
                 format!(
-                    " Edit [{}]: {}_ | {} ",
+                    " Edit [{}]: {} | {} ",
                     field_name, value, EDIT_TAG_STATUS_HINT
                 )
             }
@@ -179,9 +184,15 @@ impl UiState {
         let field_names = ["Title ", "Artist", "Album "];
         let lines: Vec<Line<'_>> = (0..3)
             .map(|i| {
-                let cursor = if self.edit_tag_field == i { "_" } else { " " };
                 let prefix = if self.edit_tag_field == i { "> " } else { "  " };
-                let value = &self.edit_tag_inputs[i];
+                let value_display = if self.edit_tag_field == i {
+                    crate::ui::input::text::format_with_cursor(
+                        &self.edit_tag_inputs[i],
+                        self.edit_tag_cursors[i],
+                    )
+                } else {
+                    self.edit_tag_inputs[i].clone()
+                };
                 Line::from(vec![
                     Span::styled(
                         format!("{}{}: ", prefix, field_names[i]),
@@ -195,7 +206,7 @@ impl UiState {
                         },
                     ),
                     Span::styled(
-                        format!("{}{}", value, cursor),
+                        value_display,
                         Style::default().fg(self.theme_status_color()).bg(popup_bg),
                     ),
                 ])
@@ -212,7 +223,92 @@ impl UiState {
                 Block::default()
                     .borders(Borders::ALL)
                     .title(format!(" Edit Tags{}", track_id_label))
-                    .title_bottom(" [Tab] next  [Enter] save  [Esc] cancel ")
+                    .title_bottom(" [Tab/Shift+Tab] field  [Enter] save  [Esc] cancel ")
+                    .style(Style::default().bg(popup_bg))
+                    .border_style(Style::default().fg(self.theme_popup_border_color())),
+            )
+            .style(Style::default().bg(popup_bg));
+
+        f.render_widget(Clear, popup_area);
+        f.render_widget(paragraph, popup_area);
+    }
+
+    pub(super) fn draw_help_popup(&self, f: &mut ratatui::Frame<'_>) {
+        let area = f.area();
+        if area.width < 20 || area.height < 8 {
+            return;
+        }
+
+        let popup_bg = self.theme_modal_bg_color();
+        let section_style = Style::default()
+            .fg(self.theme_popup_active_color())
+            .bg(popup_bg)
+            .add_modifier(Modifier::BOLD);
+        let text_style = Style::default().fg(self.theme_status_color()).bg(popup_bg);
+
+        let lines = vec![
+            Line::from(Span::styled("Navigation", section_style)),
+            Line::from(Span::styled(
+                "  Up/Down, j/k    Move selection    PgUp/PgDn, Ctrl+u/d  Page",
+                text_style,
+            )),
+            Line::from(Span::styled(
+                "  Home/End, g/G   Top / Bottom      c                    Current track",
+                text_style,
+            )),
+            Line::from(Span::styled(
+                "  Enter           Play selected     q                    Quit",
+                text_style,
+            )),
+            Line::from(Span::styled("Playback", section_style)),
+            Line::from(Span::styled(
+                "  Space           Play / Pause      n / p                Next / Prev",
+                text_style,
+            )),
+            Line::from(Span::styled(
+                "  Left / Right    Seek -5s / +5s    Shift+Left/Right     Seek -10s / +10s",
+                text_style,
+            )),
+            Line::from(Span::styled(
+                "  [ / ]           Volume down/up    e / u                Repeat / Shuffle",
+                text_style,
+            )),
+            Line::from(Span::styled("Library, Search & Tags", section_style)),
+            Line::from(Span::styled(
+                "  s               Search (supports artist: album: fav:)",
+                text_style,
+            )),
+            Line::from(Span::styled(
+                "  f / t / r       Favorite / Edit tags / Rescan library",
+                text_style,
+            )),
+            Line::from(Span::styled("Playlists & Appearance", section_style)),
+            Line::from(Span::styled(
+                "  l / a           Open playlists / Add track to playlist",
+                text_style,
+            )),
+            Line::from(Span::styled(
+                "  d / r / x       Remove item / Rename / Delete playlist",
+                text_style,
+            )),
+            Line::from(Span::styled(
+                "  Alt+0..3 / T    Visualizer / Cycle theme",
+                text_style,
+            )),
+        ];
+
+        let popup_width = 76u16.min(area.width.saturating_sub(4));
+        let popup_height = (lines.len() as u16 + 2).min(area.height.saturating_sub(2));
+        let x = area.x + area.width.saturating_sub(popup_width) / 2;
+        let y = area.y + area.height.saturating_sub(popup_height) / 2;
+        let popup_area = Rect::new(x, y, popup_width, popup_height);
+
+        let paragraph = Paragraph::new(lines)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(" Keybindings Help ")
+                    .title_bottom(" [? / Esc / Enter] close ")
                     .style(Style::default().bg(popup_bg))
                     .border_style(Style::default().fg(self.theme_popup_border_color())),
             )

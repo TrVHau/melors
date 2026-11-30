@@ -22,7 +22,11 @@ This file documents the keymap currently implemented in `src/ui/input/*`.
 ### Navigation
 
 - `q`: quit
-- `Up` / `Down`: selection up/down
+- `Up` / `Down` or `k` / `j`: selection up/down
+- `PageUp` / `PageDown` or `Ctrl+u` / `Ctrl+d`: page up/down
+- `Home` / `End` or `g` / `G`: jump to top / bottom
+- `c`: jump selection to currently playing track
+- `?`: toggle keybindings help popup
 - `Enter`: play selected track
 
 ### Playback
@@ -49,23 +53,28 @@ This file documents the keymap currently implemented in `src/ui/input/*`.
 
 - `Esc`: back to normal mode
 - `Enter`: play selected search result and exit search mode
-- `Backspace`: remove last query character
-- `Up` / `Down`: move in filtered results
-- any printable char: append to query
+- `Up` / `Down` or `Ctrl+p` / `Ctrl+n`, `PageUp` / `PageDown`: move in filtered results
+- `Left` / `Right` / `Home` / `End` / `Ctrl+a` / `Ctrl+e`: move text cursor
+- `Backspace` / `Delete` / `Ctrl+w` / `Ctrl+u`: delete character, word, or before cursor
+- any printable char: insert at cursor (supports `artist:`, `album:`, `fav:` filters)
 
 ## EditTag Mode
 
 - `Esc`: cancel
 - `Tab` / `BackTab`: next / previous field (Title -> Artist -> Album)
 - `Enter`: save
-- `Backspace`: delete character
-- any printable char: append to active field
+- `Left` / `Right` / `Home` / `End` / `Ctrl+a` / `Ctrl+e`: move text cursor
+- `Backspace` / `Delete` / `Ctrl+w` / `Ctrl+u`: delete character, word, or before cursor
+- any printable char: insert at cursor in active field
 
 ## Playlist Modal
 
 Playlist mode uses a short control set:
 
-- `Up` / `Down`: move selection
+- `Up` / `Down` or `k` / `j`: move selection
+- `PageUp` / `PageDown` or `Ctrl+u` / `Ctrl+d`: page up/down
+- `Home` / `End` or `g` / `G`: jump to top / bottom
+- `?`: toggle keybindings help popup
 - `Enter`: open selected playlist, play selected item, or start naming a new playlist from the `+ New playlist` row
 - `a` (from Library/Normal mode): opens playlist picker to choose target playlist for the selected/current track
 - `d`: remove selected item from the opened playlist

@@ -25,6 +25,7 @@ pub struct App {
     pub(crate) watcher_rx: Option<Receiver<std::result::Result<WatcherEventBatch, String>>>,
     pub(crate) scan_in_progress: bool,
     pub(crate) scan_pending_rescan: bool,
+    pub(crate) scan_pending_full: bool,
     pub(crate) scan_pending_dirty_paths: HashSet<String>,
     pub(crate) scan_generation: u64,
     pub(crate) scan_last_completed_generation: u64,

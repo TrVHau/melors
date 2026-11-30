@@ -38,6 +38,10 @@ impl UiState {
         if self.mode == InputMode::EditTag {
             self.draw_edit_tag_popup(f);
         }
+
+        if self.help_visible {
+            self.draw_help_popup(f);
+        }
     }
 
     fn draw_tiny_layout(&mut self, f: &mut ratatui::Frame<'_>, area: Rect, app: &App) {

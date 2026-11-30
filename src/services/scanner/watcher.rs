@@ -26,14 +26,16 @@ pub fn spawn_watcher_runtime(
     thread::Builder::new()
         .name(String::from("melors-watcher"))
         .spawn(move || {
-            let mut previous = snapshot_mp3_state(&music_dir).unwrap_or_default();
+            let mut canonical_cache = HashMap::new();
+            let mut previous =
+                snapshot_mp3_state(&music_dir, &mut canonical_cache).unwrap_or_default();
             let mut debounce = DebounceCoordinator::new(debounce_window);
 
             loop {
                 thread::sleep(poll_interval);
                 let now = Instant::now();
 
-                let current = match snapshot_mp3_state(&music_dir) {
+                let current = match snapshot_mp3_state(&music_dir, &mut canonical_cache) {
                     Ok(snapshot) => snapshot,
                     Err(err) => {
                         if tx.send(Err(err.to_string())).is_err() {
@@ -119,12 +121,18 @@ impl DebounceCoordinator {
     }
 }
 
-fn snapshot_mp3_state(music_dir: &Path) -> Result<HashMap<String, i64>> {
+fn snapshot_mp3_state(
+    music_dir: &Path,
+    canonical_cache: &mut HashMap<PathBuf, String>,
+) -> Result<HashMap<String, i64>> {
     if !validate::music_dir_is_scannable(music_dir) {
+        canonical_cache.clear();
         return Ok(HashMap::new());
     }
 
     let mut out = HashMap::new();
+    let mut active_raw_paths = HashSet::new();
+
     for entry in WalkDir::new(music_dir)
         .follow_links(false)
         .into_iter()
@@ -135,14 +143,30 @@ fn snapshot_mp3_state(music_dir: &Path) -> Result<HashMap<String, i64>> {
             continue;
         }
 
-        let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let mtime = fs::metadata(&canonical)?
+        let raw_path = path.to_path_buf();
+        active_raw_paths.insert(raw_path.clone());
+
+        let canonical_str = if let Some(cached) = canonical_cache.get(&raw_path) {
+            cached.clone()
+        } else {
+            let resolved = fs::canonicalize(path)
+                .unwrap_or_else(|_| raw_path.clone())
+                .to_string_lossy()
+                .to_string();
+            canonical_cache.insert(raw_path, resolved.clone());
+            resolved
+        };
+
+        let mtime = entry
+            .metadata()?
             .modified()?
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as i64;
-        out.insert(canonical.to_string_lossy().to_string(), mtime);
+        out.insert(canonical_str, mtime);
     }
+
+    canonical_cache.retain(|raw_path, _| active_raw_paths.contains(raw_path));
     Ok(out)
 }
 

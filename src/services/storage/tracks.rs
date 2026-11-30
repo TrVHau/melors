@@ -68,18 +68,36 @@ impl Storage {
         }
 
         let tx = self.conn.transaction()?;
-        for id in &stale_ids {
-            tx.execute("DELETE FROM queue_state WHERE track_id=?1", params![id])?;
-            tx.execute(
-                "UPDATE playback_state SET current_track_id=NULL, position_secs=0 WHERE current_track_id=?1",
-                params![id],
-            )?;
-            tx.execute("DELETE FROM tracks WHERE id=?1", params![id])?;
-            tx.execute(
-                "UPDATE playlist_items SET track_id=NULL, is_missing=1 WHERE track_id=?1",
-                params![id],
-            )?;
+        delete_track_ids_tx(&tx, &stale_ids)?;
+        tx.commit()?;
+
+        Ok(stale_ids.len())
+    }
+
+    pub fn delete_tracks_by_paths(&mut self, paths: &[String]) -> Result<usize> {
+        if paths.is_empty() {
+            return Ok(0);
         }
+
+        let mut stale_ids = Vec::new();
+        {
+            let mut stmt = self.conn.prepare("SELECT id FROM tracks WHERE path=?1")?;
+            for path in paths {
+                if let Some(id) = stmt
+                    .query_row(params![path], |row| row.get::<_, i64>(0))
+                    .optional()?
+                {
+                    stale_ids.push(id);
+                }
+            }
+        }
+
+        if stale_ids.is_empty() {
+            return Ok(0);
+        }
+
+        let tx = self.conn.transaction()?;
+        delete_track_ids_tx(&tx, &stale_ids)?;
         tx.commit()?;
 
         Ok(stale_ids.len())
@@ -208,6 +226,22 @@ impl Storage {
         )?;
         Ok(())
     }
+}
+
+fn delete_track_ids_tx(tx: &rusqlite::Transaction<'_>, stale_ids: &[i64]) -> Result<()> {
+    for id in stale_ids {
+        tx.execute("DELETE FROM queue_state WHERE track_id=?1", params![id])?;
+        tx.execute(
+            "UPDATE playback_state SET current_track_id=NULL, position_secs=0 WHERE current_track_id=?1",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM tracks WHERE id=?1", params![id])?;
+        tx.execute(
+            "UPDATE playlist_items SET track_id=NULL, is_missing=1 WHERE track_id=?1",
+            params![id],
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -352,6 +386,12 @@ mod tests {
         let mtimes = storage.load_track_mtimes().expect("load track mtimes");
         assert_eq!(mtimes.get("/tmp/s1.mp3").copied(), Some(1));
         assert_eq!(mtimes.get("/tmp/s2.mp3").copied(), Some(1));
+
+        let removed = storage
+            .delete_tracks_by_paths(&[String::from("/tmp/s2.mp3")])
+            .expect("delete by path");
+        assert_eq!(removed, 1);
+        assert_eq!(storage.load_tracks().expect("remaining").len(), 1);
 
         drop(storage);
         cleanup_db(&db_path);

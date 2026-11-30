@@ -16,12 +16,14 @@ impl App {
 
         let tracks = storage.load_tracks()?;
         let queue = storage.load_queue()?;
+        let playlists = storage.list_playlists()?;
+        let playlist_items_by_id = storage.load_all_playlist_items()?;
         let playback_state = storage.load_playback_state()?;
         let player = crate::features::player::Player::new()?;
         let watcher_rx = crate::services::scanner::spawn_watcher_runtime(
             config.music_dir.clone(),
             Duration::from_millis(250),
-            Duration::from_millis(150),
+            Duration::from_millis(750),
         )?;
 
         let mut app = Self {
@@ -34,6 +36,9 @@ impl App {
                 tracks_version: 1,
                 queue,
                 queue_version: 1,
+                playlists,
+                playlist_items_by_id,
+                playlists_version: 1,
                 active_playlist_id: None,
                 active_playlist_name: None,
                 playback_state,
@@ -46,6 +51,7 @@ impl App {
             watcher_rx: Some(watcher_rx),
             scan_in_progress: false,
             scan_pending_rescan: false,
+            scan_pending_full: false,
             scan_pending_dirty_paths: HashSet::new(),
             scan_generation: 0,
             scan_last_completed_generation: 0,
@@ -61,25 +67,28 @@ impl App {
     }
 
     pub fn begin_scan(&mut self) -> bool {
-        self.request_scan(HashSet::new())
+        self.request_scan(true, HashSet::new())
     }
 
-    fn request_scan(&mut self, dirty_paths: HashSet<String>) -> bool {
+    fn request_scan(&mut self, full_scan: bool, dirty_paths: HashSet<String>) -> bool {
+        self.scan_pending_full |= full_scan;
         self.scan_pending_dirty_paths.extend(dirty_paths);
         if self.scan_in_progress {
             self.scan_pending_rescan = true;
             return false;
         }
 
+        let run_full = self.scan_pending_full || self.scan_pending_dirty_paths.is_empty();
+        let batch_dirty = std::mem::take(&mut self.scan_pending_dirty_paths);
+        self.scan_pending_full = false;
         self.scan_in_progress = true;
         self.scan_generation = self.scan_generation.saturating_add(1);
         self.scan_pending_rescan = false;
-        self.scan_pending_dirty_paths.clear();
-        self.spawn_scan_worker();
+        self.spawn_scan_worker(run_full, batch_dirty);
         true
     }
 
-    fn spawn_scan_worker(&mut self) {
+    fn spawn_scan_worker(&mut self, full_scan: bool, dirty_paths: HashSet<String>) {
         let music_dir = self.config.music_dir.clone();
         let known_mtimes: HashMap<String, i64> = self
             .session
@@ -89,8 +98,12 @@ impl App {
             .collect();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let result = scan_music_dir_with_known_mtimes(&music_dir, &known_mtimes)
-                .map_err(|e| e.to_string());
+            let result = if full_scan || dirty_paths.is_empty() {
+                scan_music_dir_with_known_mtimes(&music_dir, &known_mtimes)
+            } else {
+                scan_dirty_paths(&music_dir, &dirty_paths, &known_mtimes)
+            }
+            .map_err(|e| e.to_string());
             let _ = tx.send(result);
         });
         self.scan_rx = Some(rx);
@@ -118,11 +131,16 @@ impl App {
                         } else {
                             format!("Rescan complete ({} scanned, {} removed)", upserts, removed)
                         };
-                        if self.scan_pending_rescan || !self.scan_pending_dirty_paths.is_empty() {
+                        if self.scan_pending_rescan
+                            || self.scan_pending_full
+                            || !self.scan_pending_dirty_paths.is_empty()
+                        {
                             let pending = self.scan_pending_dirty_paths.len();
+                            let next_full = self.scan_pending_full;
                             let next_dirty = std::mem::take(&mut self.scan_pending_dirty_paths);
                             self.scan_pending_rescan = false;
-                            let _started = self.request_scan(next_dirty);
+                            self.scan_pending_full = false;
+                            let _started = self.request_scan(next_full, next_dirty);
                             message.push_str(&format!(
                                 "; follow-up scan queued ({} pending paths)",
                                 pending
@@ -137,11 +155,16 @@ impl App {
                 self.scan_in_progress = false;
                 self.scan_rx = None;
                 let mut message = format!("Rescan failed: {err}");
-                if self.scan_pending_rescan || !self.scan_pending_dirty_paths.is_empty() {
+                if self.scan_pending_rescan
+                    || self.scan_pending_full
+                    || !self.scan_pending_dirty_paths.is_empty()
+                {
                     let pending = self.scan_pending_dirty_paths.len();
+                    let next_full = self.scan_pending_full;
                     let next_dirty = std::mem::take(&mut self.scan_pending_dirty_paths);
                     self.scan_pending_rescan = false;
-                    let _started = self.request_scan(next_dirty);
+                    self.scan_pending_full = false;
+                    let _started = self.request_scan(next_full, next_dirty);
                     message.push_str(&format!("; retry scan queued ({} pending paths)", pending));
                 }
                 Some(message)
@@ -164,7 +187,7 @@ impl App {
                 Ok(Ok(batch)) => {
                     self.scan_generation =
                         self.scan_generation.max(batch.generation.saturating_sub(1));
-                    let started = self.request_scan(batch.dirty_paths.clone());
+                    let started = self.request_scan(false, batch.dirty_paths.clone());
                     latest = Some(if started {
                         format!(
                             "Watcher refresh scheduled (gen {}, {} changes, {}ms window)",
@@ -201,8 +224,14 @@ impl App {
         let upserts = scan.upserts.len();
         let warnings = scan.warnings.failed_files;
         self.storage.upsert_tracks(&scan.upserts)?;
-        let removed = self.storage.prune_missing_tracks(&scan.seen_paths)?;
-        self.reload_session_state()?;
+        let removed = if scan.is_full_scan {
+            self.storage.prune_missing_tracks(&scan.seen_paths)?
+        } else {
+            self.storage.delete_tracks_by_paths(&scan.removed_paths)?
+        };
+        if upserts > 0 || removed > 0 {
+            self.reload_session_state()?;
+        }
         Ok((upserts, removed, warnings))
     }
 }

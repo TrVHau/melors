@@ -2,14 +2,56 @@ use super::*;
 
 impl UiState {
     fn handle_normal_navigation(&mut self, app: &mut App, key: KeyEvent) -> Result<Option<bool>> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Char('q') => Ok(Some(true)),
-            KeyCode::Down => {
+            KeyCode::Char('q') if !ctrl => Ok(Some(true)),
+            KeyCode::Down | KeyCode::Char('j') if !ctrl => {
                 self.move_selection(app, 1);
                 Ok(Some(false))
             }
-            KeyCode::Up => {
+            KeyCode::Up | KeyCode::Char('k') if !ctrl => {
                 self.move_selection(app, -1);
+                Ok(Some(false))
+            }
+            KeyCode::PageDown => {
+                let step = self.library_page_step() as isize;
+                self.move_selection(app, step);
+                Ok(Some(false))
+            }
+            KeyCode::Char('d') if ctrl => {
+                let step = self.library_page_step() as isize;
+                self.move_selection(app, step);
+                Ok(Some(false))
+            }
+            KeyCode::PageUp => {
+                let step = self.library_page_step() as isize;
+                self.move_selection(app, -step);
+                Ok(Some(false))
+            }
+            KeyCode::Char('u') if ctrl => {
+                let step = self.library_page_step() as isize;
+                self.move_selection(app, -step);
+                Ok(Some(false))
+            }
+            KeyCode::Home | KeyCode::Char('g') if !ctrl => {
+                self.move_selection(app, isize::MIN);
+                Ok(Some(false))
+            }
+            KeyCode::End | KeyCode::Char('G') if !ctrl => {
+                self.move_selection(app, isize::MAX);
+                Ok(Some(false))
+            }
+            KeyCode::Char('c') if !ctrl => {
+                if self.jump_to_current_track(app) {
+                    self.status = String::from("Jumped to current track");
+                } else {
+                    self.status = String::from("Current track not in view");
+                }
+                Ok(Some(false))
+            }
+            KeyCode::Char('?') if !ctrl => {
+                self.help_visible = true;
+                self.status = String::from("Help");
                 Ok(Some(false))
             }
             KeyCode::Enter => {

@@ -19,8 +19,10 @@ pub struct ScanWarningAggregate {
 
 #[derive(Debug)]
 pub struct ScanResult {
+    pub is_full_scan: bool,
     pub upserts: Vec<TrackInput>,
     pub seen_paths: HashSet<String>,
+    pub removed_paths: Vec<String>,
     pub warnings: ScanWarningAggregate,
 }
 
@@ -35,11 +37,31 @@ pub fn scan_music_dir_with_known_mtimes(
 ) -> Result<ScanResult> {
     if !validate::music_dir_is_scannable(music_dir) {
         return Ok(ScanResult {
+            is_full_scan: true,
             upserts: Vec::new(),
             seen_paths: HashSet::new(),
+            removed_paths: Vec::new(),
             warnings: ScanWarningAggregate::default(),
         });
     }
 
     io::scan_entries(music_dir, known_mtimes)
+}
+
+pub fn scan_dirty_paths(
+    music_dir: &Path,
+    dirty_paths: &HashSet<String>,
+    known_mtimes: &HashMap<String, i64>,
+) -> Result<ScanResult> {
+    if !validate::music_dir_is_scannable(music_dir) {
+        return Ok(ScanResult {
+            is_full_scan: false,
+            upserts: Vec::new(),
+            seen_paths: HashSet::new(),
+            removed_paths: Vec::new(),
+            warnings: ScanWarningAggregate::default(),
+        });
+    }
+
+    io::scan_dirty_entries(dirty_paths, known_mtimes)
 }

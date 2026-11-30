@@ -19,4 +19,4 @@ This folder contains the technical and product documentation for `melors`.
 - **TUI**: `ratatui` + `crossterm`
 - **Audio**: `rodio`
 - **Storage**: `rusqlite` (bundled SQLite)
-- **Minimum Rust**: stable ≥ 1.85
+- **Minimum Rust**: stable ≥ 1.87

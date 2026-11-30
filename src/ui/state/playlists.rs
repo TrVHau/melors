@@ -1,9 +1,10 @@
 use super::*;
-use anyhow::Result;
 use std::fs::OpenOptions;
 use std::io::Write;
 
-const RESERVED_KEYS: &[char] = &['q', 's', 'r', 'f', 'a', 'e', 'u', 'x', 't', 'n', 'p'];
+const RESERVED_KEYS: &[char] = &[
+    'q', 's', 'r', 'f', 'a', 'e', 'u', 'x', 't', 'n', 'p', 'j', 'k', 'g', 'c', '?',
+];
 const PLAYLIST_MODAL_TOGGLE_KEY: char = 'l';
 const LATENCY_LOG_SAMPLE_WINDOW: u64 = 200;
 const LATENCY_LOG_PATH: &str = "/tmp/melors-ui-latency.log";
@@ -22,6 +23,7 @@ impl UiState {
         self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
         self.playlist_item_selected = 0;
         self.playlist_rename_input.clear();
+        self.playlist_input_cursor = 0;
         self.playlist_add_track_id = None;
     }
 
@@ -31,19 +33,17 @@ impl UiState {
         self.playlist_modal_mode = PlaylistModalMode::BrowsePlaylists;
         self.playlist_item_selected = 0;
         self.playlist_rename_input.clear();
+        self.playlist_input_cursor = 0;
         self.playlist_add_track_id = None;
     }
 
-    pub fn selected_playlist_id(&self, app: &App) -> Result<Option<i64>> {
-        let playlists = app.list_playlists_action()?;
-        if playlists.is_empty() {
-            return Ok(None);
-        }
-        if self.playlist_selected >= playlists.len() {
-            return Ok(None);
+    pub fn selected_playlist_id(&self, app: &App) -> Option<i64> {
+        let playlists = app.playlists();
+        if playlists.is_empty() || self.playlist_selected >= playlists.len() {
+            return None;
         }
         let idx = self.playlist_selected.min(playlists.len() - 1);
-        Ok(playlists.get(idx).map(|p| p.id))
+        playlists.get(idx).map(|p| p.id)
     }
 
     pub fn selected_playlist_item_index(&self) -> usize {
@@ -62,28 +62,29 @@ impl UiState {
             .unwrap_or_else(|| format!("#{}", track_id))
     }
 
-    pub fn move_playlist_selection(&mut self, app: &App, delta: isize) -> Result<()> {
-        let playlists = app.list_playlists_action()?;
+    pub fn move_playlist_selection(&mut self, app: &App, delta: isize) {
+        let playlists = app.playlists();
         let len = playlists.len().saturating_add(1);
-        let next = (self.playlist_selected as isize + delta).clamp(0, len as isize - 1);
+        let next = (self.playlist_selected as isize)
+            .saturating_add(delta)
+            .clamp(0, len as isize - 1);
         self.playlist_selected = next as usize;
-        Ok(())
     }
 
-    pub fn move_playlist_item_selection(&mut self, app: &App, delta: isize) -> Result<()> {
-        let Some(playlist_id) = self.selected_playlist_id(app)? else {
+    pub fn move_playlist_item_selection(&mut self, app: &App, delta: isize) {
+        let Some(playlist_id) = self.selected_playlist_id(app) else {
             self.playlist_item_selected = 0;
-            return Ok(());
+            return;
         };
-        let items = app.list_playlist_items_action(playlist_id)?;
-        let len = items.len();
+        let len = app.playlist_items(playlist_id).len();
         if len == 0 {
             self.playlist_item_selected = 0;
-            return Ok(());
+            return;
         }
-        let next = (self.playlist_item_selected as isize + delta).clamp(0, len as isize - 1);
+        let next = (self.playlist_item_selected as isize)
+            .saturating_add(delta)
+            .clamp(0, len as isize - 1);
         self.playlist_item_selected = next as usize;
-        Ok(())
     }
 
     pub fn record_ui_action_latency(&mut self, elapsed_micros: u128) {
@@ -146,13 +147,13 @@ mod tests {
     #[test]
     fn selected_playlist_id_returns_none_for_new_playlist_row() {
         let app = App::boot().expect("boot app");
-        let playlists = app.list_playlists_action().expect("list playlists");
+        let playlists = app.playlists();
         let state = UiState {
             playlist_selected: playlists.len(),
             ..UiState::new()
         };
 
-        let selected = state.selected_playlist_id(&app).expect("resolve selection");
+        let selected = state.selected_playlist_id(&app);
         assert!(selected.is_none());
     }
 
@@ -160,12 +161,10 @@ mod tests {
     fn playlist_selection_can_advance_to_new_playlist_row() {
         let mut state = UiState::new();
         let app = App::boot().expect("boot app");
-        let playlists = app.list_playlists_action().expect("list playlists");
+        let playlists = app.playlists();
 
         state.playlist_selected = playlists.len().saturating_sub(1);
-        state
-            .move_playlist_selection(&app, 1)
-            .expect("move selection");
+        state.move_playlist_selection(&app, 1);
 
         assert_eq!(state.playlist_selected, playlists.len());
     }

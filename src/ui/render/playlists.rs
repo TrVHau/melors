@@ -86,7 +86,11 @@ impl UiState {
         Color,
         &'static str,
     ) {
-        let display = format!("Name: {}_", self.playlist_rename_input);
+        let formatted = crate::ui::input::text::format_with_cursor(
+            &self.playlist_rename_input,
+            self.playlist_input_cursor,
+        );
+        let display = format!("Name: {}", formatted);
         (
             String::from(" Rename Playlist "),
             vec![ListItem::new(Self::fit_modal_text(&display, content_width))],
@@ -106,7 +110,11 @@ impl UiState {
         Color,
         &'static str,
     ) {
-        let display = format!("Name: {}_", self.playlist_rename_input);
+        let formatted = crate::ui::input::text::format_with_cursor(
+            &self.playlist_rename_input,
+            self.playlist_input_cursor,
+        );
+        let display = format!("Name: {}", formatted);
         (
             String::from(" Create Playlist "),
             vec![ListItem::new(Self::fit_modal_text(&display, content_width))],
@@ -209,12 +217,12 @@ impl UiState {
             .constraints([Constraint::Min(6)])
             .split(area);
 
-        let playlists = app.list_playlists_action().unwrap_or_default();
+        let playlists = app.playlists();
         self.playlist_selected = self.playlist_selected.min(playlists.len());
         let selected_playlist_id = playlists.get(self.playlist_selected).map(|p| p.id);
         let items = selected_playlist_id
-            .and_then(|id| app.list_playlist_items_action(id).ok())
-            .unwrap_or_default();
+            .map(|id| app.playlist_items(id))
+            .unwrap_or(&[]);
 
         if items.is_empty() {
             self.playlist_item_selected = 0;
@@ -225,15 +233,15 @@ impl UiState {
         let content_width = vertical[0].width.saturating_sub(8) as usize;
         let (title, rows, selected, border_color, helper) = match self.playlist_modal_mode {
             PlaylistModalMode::BrowseItems => {
-                self.playlist_items_view(app, &playlists, &items, content_width)
+                self.playlist_items_view(app, playlists, items, content_width)
             }
             PlaylistModalMode::CreatePlaylist => self.create_playlist_view(content_width),
             PlaylistModalMode::RenamePlaylist => self.rename_playlist_view(content_width),
             PlaylistModalMode::ConfirmDeletePlaylist => {
-                self.confirm_delete_playlist_view(&playlists, content_width)
+                self.confirm_delete_playlist_view(playlists, content_width)
             }
             PlaylistModalMode::BrowsePlaylists => {
-                self.playlists_browser_view(app, &playlists, content_width)
+                self.playlists_browser_view(app, playlists, content_width)
             }
         };
 

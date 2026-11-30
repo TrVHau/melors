@@ -136,6 +136,7 @@ impl Storage {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn load_playlist_items(&self, playlist_id: i64) -> Result<Vec<PlaylistItem>> {
         let mut stmt = self.conn.prepare(
             "SELECT track_id, original_path, is_missing, order_index
@@ -157,6 +158,31 @@ impl Storage {
             out.push(row?);
         }
         Ok(out)
+    }
+
+    pub fn load_all_playlist_items(&self) -> Result<HashMap<i64, Vec<PlaylistItem>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT playlist_id, track_id, original_path, is_missing, order_index
+             FROM playlist_items
+             ORDER BY playlist_id ASC, order_index ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let playlist_id: i64 = row.get(0)?;
+            let item = PlaylistItem {
+                track_id: row.get(1)?,
+                original_path: row.get(2)?,
+                is_missing: row.get::<_, i64>(3)? != 0,
+                order_index: row.get(4)?,
+            };
+            Ok((playlist_id, item))
+        })?;
+
+        let mut grouped: HashMap<i64, Vec<PlaylistItem>> = HashMap::new();
+        for row in rows {
+            let (playlist_id, item) = row?;
+            grouped.entry(playlist_id).or_default().push(item);
+        }
+        Ok(grouped)
     }
 }
 
@@ -341,6 +367,11 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].track_id, Some(track_id));
         assert_eq!(items[0].order_index, 0);
+
+        let all_items = storage
+            .load_all_playlist_items()
+            .expect("load all playlist items");
+        assert_eq!(all_items.get(&playlist_id).map(Vec::len), Some(1));
 
         drop(storage);
         cleanup_db(&db_path);
