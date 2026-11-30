@@ -146,6 +146,12 @@ fn probe_symphonia_metadata(path: &Path) -> Option<ProbedMetadata> {
     Some(out)
 }
 
+/// Quickly probe just the duration from a file's container header.
+/// Returns `None` if the format is unrecognised or the header lacks frame-count info.
+pub fn probe_duration(path: &Path) -> Option<i64> {
+    probe_symphonia_metadata(path)?.duration_secs
+}
+
 fn extract_tags_from_revision(rev: &MetadataRevision, out: &mut ProbedMetadata) {
     let mut album_artist = None;
     for tag in rev.tags() {

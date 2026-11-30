@@ -63,7 +63,7 @@ impl UiState {
 
     pub(super) fn theme_library_color(&self) -> Color {
         match self.theme {
-            UiTheme::Neon => Color::Green,
+            UiTheme::Neon => Color::Rgb(140, 200, 255), // soft blue-indigo, not raw Green
             UiTheme::Forest => Color::Rgb(110, 220, 110),
             UiTheme::Ocean => Color::Rgb(90, 220, 255),
             UiTheme::Rose => Color::Rgb(255, 150, 195),

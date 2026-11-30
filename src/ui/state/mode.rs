@@ -44,11 +44,19 @@ impl UiState {
         self.invalidate_library_cache();
     }
 
-    pub fn enter_edit_tag_mode(&mut self, track_id: i64, title: &str, artist: &str, album: &str) {
+    pub fn enter_edit_tag_mode(
+        &mut self,
+        track_id: i64,
+        title: &str,
+        artist: &str,
+        album: &str,
+        rename_file_default: bool,
+    ) {
         self.mode = InputMode::EditTag;
         self.edit_tag_track_id = Some(track_id);
         self.edit_tag_cursors = [title.len(), artist.len(), album.len()];
         self.edit_tag_inputs = [title.to_string(), artist.to_string(), album.to_string()];
+        self.edit_tag_rename_file = rename_file_default;
         self.edit_tag_field = 0;
     }
 
@@ -57,6 +65,7 @@ impl UiState {
         self.edit_tag_track_id = None;
         self.edit_tag_inputs = [String::new(), String::new(), String::new()];
         self.edit_tag_cursors = [0, 0, 0];
+        self.edit_tag_rename_file = true;
         self.edit_tag_field = 0;
     }
 

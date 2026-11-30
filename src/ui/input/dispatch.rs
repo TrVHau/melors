@@ -27,7 +27,9 @@ impl UiState {
             InputMode::Search => self.handle_search_input(app, key)?,
             InputMode::EditTag => self.handle_edit_tag_input(app, key)?,
             InputMode::Normal => {
-                if self.active_tab == ActiveTab::Playlists
+                if self.zen_mode {
+                    self.handle_zen_key(app, key)?
+                } else if self.active_tab == ActiveTab::Playlists
                     && matches!(
                         self.playlist_modal_mode,
                         PlaylistModalMode::CreatePlaylist
@@ -46,6 +48,55 @@ impl UiState {
         Ok(should_quit)
     }
 
+    pub(super) fn apply_visualizer_mode(&mut self, app: &mut App, mode: VisualizerMode) {
+        self.set_visualizer_mode(mode);
+        let _ = app.set_visualizer_mode_name(&mode.to_string());
+        let label = match mode {
+            VisualizerMode::Off => "Off",
+            VisualizerMode::Cava => "Spectrum",
+            VisualizerMode::Clock => "Clock",
+            VisualizerMode::CMatrix => "CMatrix",
+        };
+        self.status = format!("Visualizer: {label}");
+    }
+
+    pub(super) fn apply_next_theme(&mut self, app: &mut App) {
+        let theme = self.cycle_theme();
+        let _ = app.set_theme_name(&theme.to_string());
+        self.status = format!("Theme: {theme}");
+    }
+
+    fn handle_zen_key(&mut self, app: &mut App, key: KeyEvent) -> Result<bool> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if !ctrl {
+            match key.code {
+                KeyCode::Char('q') => return Ok(true),
+                KeyCode::Esc | KeyCode::Char('z') => {
+                    self.zen_mode = false;
+                    self.status = String::from("Exited Zen mode");
+                    return Ok(false);
+                }
+                KeyCode::Char('?') => {
+                    self.help_visible = true;
+                    self.status = String::from("Help");
+                    return Ok(false);
+                }
+                KeyCode::Char('v') => {
+                    let next = self.visualizer_mode.cycle();
+                    self.apply_visualizer_mode(app, next);
+                    return Ok(false);
+                }
+                KeyCode::Char('T') => {
+                    self.apply_next_theme(app);
+                    return Ok(false);
+                }
+                _ => {}
+            }
+        }
+        let _ = self.handle_normal_playback_controls(app, key)?;
+        Ok(false)
+    }
+
     fn handle_alt_shortcuts(&mut self, app: &mut App, key: KeyEvent) -> bool {
         if !key.modifiers.contains(KeyModifiers::ALT) {
             return false;
@@ -53,33 +104,23 @@ impl UiState {
 
         match key.code {
             KeyCode::Char('0') => {
-                self.set_visualizer_mode(VisualizerMode::Off);
-                let _ = app.set_visualizer_mode_name(&VisualizerMode::Off.to_string());
-                self.status = String::from("Visualizer: Off");
+                self.apply_visualizer_mode(app, VisualizerMode::Off);
                 true
             }
             KeyCode::Char('1') => {
-                self.set_visualizer_mode(VisualizerMode::Cava);
-                let _ = app.set_visualizer_mode_name(&VisualizerMode::Cava.to_string());
-                self.status = String::from("Visualizer: Bars");
+                self.apply_visualizer_mode(app, VisualizerMode::Cava);
                 true
             }
             KeyCode::Char('2') => {
-                self.set_visualizer_mode(VisualizerMode::Clock);
-                let _ = app.set_visualizer_mode_name(&VisualizerMode::Clock.to_string());
-                self.status = String::from("Visualizer: Clock");
+                self.apply_visualizer_mode(app, VisualizerMode::Clock);
                 true
             }
             KeyCode::Char('3') => {
-                self.set_visualizer_mode(VisualizerMode::CMatrix);
-                let _ = app.set_visualizer_mode_name(&VisualizerMode::CMatrix.to_string());
-                self.status = String::from("Visualizer: CMatrix");
+                self.apply_visualizer_mode(app, VisualizerMode::CMatrix);
                 true
             }
             KeyCode::Char('t') | KeyCode::Char('T') => {
-                let theme = self.cycle_theme();
-                let _ = app.set_theme_name(&theme.to_string());
-                self.status = format!("Theme: {}", theme);
+                self.apply_next_theme(app);
                 true
             }
             _ => false,

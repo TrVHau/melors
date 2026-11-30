@@ -236,14 +236,17 @@ impl UiState {
     }
 
     pub(crate) fn step_edit_tag_field(&mut self, forward: bool) {
+        const FIELD_COUNT: usize = 4;
         self.edit_tag_field = if forward {
-            (self.edit_tag_field + 1) % 3
+            (self.edit_tag_field + 1) % FIELD_COUNT
         } else {
-            (self.edit_tag_field + 2) % 3
+            (self.edit_tag_field + FIELD_COUNT - 1) % FIELD_COUNT
         };
         let field = self.edit_tag_field;
-        self.edit_tag_cursors[field] =
-            text::clamp_cursor(&self.edit_tag_inputs[field], self.edit_tag_cursors[field]);
+        if field < 3 {
+            self.edit_tag_cursors[field] =
+                text::clamp_cursor(&self.edit_tag_inputs[field], self.edit_tag_cursors[field]);
+        }
     }
 
     pub(super) fn handle_edit_tag_input(&mut self, app: &mut App, key: KeyEvent) -> Result<bool> {
@@ -268,7 +271,8 @@ impl UiState {
 
                     let artist = self.edit_tag_inputs[1].trim().to_string();
                     let album = self.edit_tag_inputs[2].trim().to_string();
-                    match app.write_track_tags(track_id, &title, &artist, &album) {
+                    let rename_file = self.edit_tag_rename_file;
+                    match app.write_track_tags(track_id, &title, &artist, &album, rename_file) {
                         Ok(()) => {
                             let label = self.track_label_by_id(app, track_id);
                             self.status = format!("Saved tags: {}", label);
@@ -281,6 +285,18 @@ impl UiState {
                     }
                 }
             }
+            _ if self.edit_tag_field == 3 => match key.code {
+                KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => {
+                    self.edit_tag_rename_file = !self.edit_tag_rename_file;
+                }
+                KeyCode::Char('y') | KeyCode::Char('Y') => {
+                    self.edit_tag_rename_file = true;
+                }
+                KeyCode::Char('n') | KeyCode::Char('N') => {
+                    self.edit_tag_rename_file = false;
+                }
+                _ => {}
+            },
             _ => {
                 let field = self.edit_tag_field;
                 let _ = text::apply_text_edit_key(
@@ -466,11 +482,11 @@ mod tests {
         let mut state = UiState::new();
         assert_eq!(state.edit_tag_field, 0);
         state.step_edit_tag_field(false);
-        assert_eq!(state.edit_tag_field, 2);
+        assert_eq!(state.edit_tag_field, 3);
         state.step_edit_tag_field(false);
-        assert_eq!(state.edit_tag_field, 1);
-        state.step_edit_tag_field(true);
         assert_eq!(state.edit_tag_field, 2);
+        state.step_edit_tag_field(true);
+        assert_eq!(state.edit_tag_field, 3);
         state.step_edit_tag_field(true);
         assert_eq!(state.edit_tag_field, 0);
     }

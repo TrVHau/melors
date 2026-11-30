@@ -21,7 +21,7 @@ impl UiState {
         let paragraph = Paragraph::new(lines)
             .block(
                 Block::default()
-                    .borders(Borders::ALL)
+                    .borders(Borders::TOP)
                     .title(" Visualizer [Off] ")
                     .style(Style::default().bg(panel_bg))
                     .border_style(Style::default().fg(self.theme_dim_color())),
@@ -41,32 +41,41 @@ impl UiState {
         let height = inner.height.max(1) as usize;
         let bars = ((width + 1) / 3).clamp(1, 40);
         let tick_ms = self.visualizer_tick() as u128;
+        let real_analysis = app.has_analysis();
+
         if self.cava_cached_levels.len() != bars
             || tick_ms.saturating_sub(self.visualizer_last_update_ms) >= 33
         {
-            // Keep tick in a small range to avoid f32 precision loss from epoch-sized values.
-            let tick = ((tick_ms as u64 % 600_000) as f32) / 1000.0;
-            let seed = (self.cached_track_seed(app) % 997) as f32 / 997.0;
-            let fresh: Vec<(f32, f32)> = (0..bars)
-                .map(|idx| {
-                    let lane = idx as f32 / bars as f32;
-                    let drift = tick * 2.8;
-                    let lane_phase = lane * std::f32::consts::TAU * 2.4 + drift + seed * 4.0;
-                    let sweep = lane_phase.sin();
-                    let ripple = (lane_phase * 1.8 + tick * 4.7).cos();
-                    let bounce = (lane_phase * 0.6 + tick * 9.5).sin();
-                    let level = ((sweep * 0.50 + ripple * 0.30 + bounce * 0.35) * 0.5 + 0.5)
-                        .clamp(0.08, 1.0);
-                    let peak = (level + 0.12 + (lane * 0.15)).clamp(0.0, 1.0);
-                    (level, peak.clamp(0.0, 1.0))
-                })
-                .collect();
+            let fresh: Vec<(f32, f32)> = if app.is_actively_playing() && real_analysis {
+                app.visualizer_levels(bars)
+            } else if app.is_actively_playing() {
+                // Brief fallback pulse while background FFT finishes for a newly opened file.
+                let tick = ((tick_ms as u64 % 600_000) as f32) / 1000.0;
+                let seed = (self.cached_track_seed(app) % 997) as f32 / 997.0;
+                (0..bars)
+                    .map(|idx| {
+                        let lane = idx as f32 / bars as f32;
+                        let wave = ((lane * std::f32::consts::TAU + tick * 3.0 + seed * 3.0).sin()
+                            * 0.5
+                            + 0.5)
+                            * 0.28
+                            + 0.06;
+                        (wave, wave + 0.08)
+                    })
+                    .collect()
+            } else {
+                vec![(0.0, 0.0); bars]
+            };
 
             if self.cava_cached_levels.len() == bars {
                 for (idx, new_value) in fresh.into_iter().enumerate() {
                     let old = self.cava_cached_levels[idx];
-                    let level = old.0 * 0.25 + new_value.0 * 0.75;
-                    let peak = new_value.1.max(old.1 * 0.88);
+                    let level = if new_value.0 >= old.0 {
+                        old.0 * 0.22 + new_value.0 * 0.78
+                    } else {
+                        old.0 * 0.45 + new_value.0 * 0.55
+                    };
+                    let peak = new_value.1.max(old.1 * 0.89);
                     self.cava_cached_levels[idx] = (level, peak);
                 }
             } else {
@@ -77,6 +86,8 @@ impl UiState {
 
         let active_height = height.saturating_sub(1).max(1);
         let panel_bg = self.theme_visualizer_panel_bg_color();
+        let primary = self.theme_visualizer_primary_color();
+        let secondary = self.theme_visualizer_secondary_color();
 
         let mut lines = Vec::with_capacity(height);
         for row in (0..active_height).rev() {
@@ -98,21 +109,27 @@ impl UiState {
 
             lines.push(Line::from(vec![Span::styled(
                 row_text,
-                Style::default().fg(self.theme_visualizer_primary_color()),
+                Style::default().fg(primary),
             )]));
         }
 
-        let baseline = "-  ".repeat(bars);
+        let baseline = "─  ".repeat(bars);
         lines.push(Line::from(vec![Span::styled(
             baseline,
-            Style::default().fg(self.theme_visualizer_secondary_color()),
+            Style::default().fg(secondary),
         )]));
+
+        let title = if real_analysis {
+            " Spectrum "
+        } else {
+            " Spectrum (analyzing...) "
+        };
 
         let paragraph = Paragraph::new(lines)
             .block(
                 Block::default()
-                    .borders(Borders::ALL)
-                    .title(" Visualizer [Demo Bars] ")
+                    .borders(Borders::TOP)
+                    .title(title)
                     .style(Style::default().bg(panel_bg))
                     .border_style(Style::default().fg(self.theme_dim_color())),
             )
@@ -157,8 +174,8 @@ impl UiState {
         let paragraph = Paragraph::new(lines)
             .block(
                 Block::default()
-                    .borders(Borders::ALL)
-                    .title(" Visualizer [Clock] ")
+                    .borders(Borders::TOP)
+                    .title(" Clock ")
                     .style(Style::default().bg(panel_bg))
                     .border_style(Style::default().fg(self.theme_dim_color())),
             )
@@ -180,37 +197,54 @@ impl UiState {
         let charset = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         let seed = self.cached_track_seed(app) as usize;
         let panel_bg = self.theme_visualizer_panel_bg_color();
+        let head_color = self.theme_visualizer_matrix_head_color();
+        let trail_color = self.theme_visualizer_matrix_trail_color();
+        let fade_color = self.theme_visualizer_matrix_fade_color();
+        let dot_color = self.theme_visualizer_matrix_dot_color();
 
         let mut lines = Vec::with_capacity(height);
         for row in 0..height {
-            let mut spans = Vec::with_capacity(width);
+            let mut spans = Vec::new();
+            let mut run_text = String::new();
+            let mut run_style = Style::default().bg(panel_bg);
+
             for col in 0..width {
                 let speed = 1 + ((seed + col * 13) % 4);
                 let trail = 4 + ((seed / 7 + col * 3) % 8);
                 let offset = (seed / 11 + col * 17 + position * 3) % (height + trail + 8);
                 let head = (tick / speed + offset) % (height + trail + 8);
 
-                if row <= head && head - row < trail {
+                let (ch, style) = if row <= head && head - row < trail {
                     let glyph_index =
                         (seed + tick + row * 19 + col * 23 + position) % charset.len();
-                    let ch = charset[glyph_index] as char;
                     let distance = head - row;
                     let color = if distance == 0 {
-                        self.theme_visualizer_matrix_head_color()
+                        head_color
                     } else if distance <= 2 {
-                        self.theme_visualizer_matrix_trail_color()
+                        trail_color
                     } else {
-                        self.theme_visualizer_matrix_fade_color()
+                        fade_color
                     };
-                    spans.push(Span::styled(ch.to_string(), Style::default().fg(color)));
+                    (
+                        charset[glyph_index] as char,
+                        Style::default().fg(color).bg(panel_bg),
+                    )
                 } else if (seed + tick + row * 5 + col * 3).is_multiple_of(37) {
-                    spans.push(Span::styled(
-                        ".",
-                        Style::default().fg(self.theme_visualizer_matrix_dot_color()),
-                    ));
+                    ('.', Style::default().fg(dot_color).bg(panel_bg))
                 } else {
-                    spans.push(Span::raw(" "));
+                    (' ', Style::default().bg(panel_bg))
+                };
+
+                if col == 0 {
+                    run_style = style;
+                } else if style != run_style {
+                    spans.push(Span::styled(std::mem::take(&mut run_text), run_style));
+                    run_style = style;
                 }
+                run_text.push(ch);
+            }
+            if !run_text.is_empty() {
+                spans.push(Span::styled(run_text, run_style));
             }
             lines.push(Line::from(spans));
         }
@@ -218,8 +252,8 @@ impl UiState {
         let paragraph = Paragraph::new(lines)
             .block(
                 Block::default()
-                    .borders(Borders::ALL)
-                    .title(" Visualizer [CMatrix] ")
+                    .borders(Borders::TOP)
+                    .title(" CMatrix ")
                     .style(Style::default().bg(panel_bg))
                     .border_style(Style::default().fg(self.theme_dim_color())),
             )
@@ -235,10 +269,12 @@ impl UiState {
     }
 
     pub(super) fn visualizer_inner(&self, area: Rect) -> Rect {
-        area.inner(ratatui::layout::Margin {
-            vertical: 1,
-            horizontal: 1,
-        })
+        Rect {
+            x: area.x.saturating_add(1),
+            y: area.y.saturating_add(1),
+            width: area.width.saturating_sub(2),
+            height: area.height.saturating_sub(1),
+        }
     }
 
     pub(super) fn big_clock_lines(&self, text: &str) -> Vec<String> {
@@ -299,7 +335,6 @@ impl UiState {
     fn centered_creeper_lines(&self, area: Rect) -> Vec<Line<'static>> {
         // 8x8 editable template:
         // 0 = transparent(panel bg), 1 = green, 2 = lime, 3 = black, 4 = white.
-        // Bạn chỉ cần sửa ma trận TILE bên dưới để vẽ lại creeper theo ý muốn.
         const TILE: [[u8; 8]; 8] = [
             [1, 1, 2, 2, 1, 1, 1, 2],
             [1, 1, 2, 1, 2, 2, 1, 1],
@@ -310,7 +345,7 @@ impl UiState {
             [2, 1, 3, 3, 3, 3, 2, 1],
             [1, 2, 3, 1, 1, 3, 2, 1],
         ];
-        let inner_h = area.height.saturating_sub(2) as usize;
+        let inner_h = area.height.saturating_sub(1) as usize;
         let inner_w = area.width.saturating_sub(2) as usize;
         if inner_h == 0 || inner_w == 0 {
             return Vec::new();
@@ -324,7 +359,7 @@ impl UiState {
             self.theme_creeper_glow_color(),
         ];
         let tile_h = TILE.len();
-        let tile_w = TILE[0].len() * 2; // double width keeps pixel-ish proportions
+        let tile_w = TILE[0].len() * 2;
         let offset_y = inner_h.saturating_sub(tile_h) / 2;
         let offset_x = inner_w.saturating_sub(tile_w) / 2;
 

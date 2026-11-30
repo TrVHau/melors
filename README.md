@@ -1,15 +1,15 @@
 # melors
 
-Keyboard-first terminal MP3 player written in Rust.
+Keyboard-first terminal music player written in Rust.
 
 ## Highlights
 
-- Local-only MP3 library scanning
-- Fast keyboard workflow (no mouse)
-- Search + playlists + now playing + visualizer layout
-- Persistent playback state and queue
-- Theme presets and visualizer modes
-- Tag editing (title/artist/album) from TUI
+- Local-only multi-format audio scanning (`mp3`, `flac`, `ogg`, `wav`, `m4a`, `aac`) with real duration probing
+- Fast keyboard workflow (no mouse) with 4 clean tabs (`Library`, `Favorites`, `Playlists`, `Queue`)
+- Minimal retro Player Dock + distraction-free Zen mode (`z`)
+- Persistent playback state, queue, volume, mute, theme, and active tab
+- Theme presets + real FFT-driven audio spectrum visualizer (`v` / `Alt+0..3`)
+- In-TUI tag editing (`title`/`artist`/`album`) with optional filename rename
 
 ## Quick Start
 
@@ -52,7 +52,7 @@ Created automatically on first run:
 - Cache: `~/.cache/melors/`
 - Default music dir: `~/Music/melors/`
 
-Drop `.mp3` files in your music dir and press `r` to rescan anytime.
+Drop audio files (`.mp3`, `.flac`, `.ogg`, `.wav`, `.m4a`, `.aac`) in your music dir and press `r` to rescan anytime.
 
 ## Configuration
 
@@ -67,10 +67,12 @@ music_dir = "/home/you/Music/melors"
 ### App and Navigation
 
 - `q`: quit
+- `1`..`4` / `Tab` / `Shift+Tab`: switch between `Library`, `Favorites`, `Playlists`, `Queue`
 - `Up` / `Down` or `k` / `j`: move selection
 - `PageUp` / `PageDown` or `Ctrl+u` / `Ctrl+d`: page up/down
 - `Home` / `End` or `g` / `G`: jump to top / bottom
 - `c`: jump selection to currently playing track
+- `z`: toggle Zen / Focus mode
 - `?`: toggle keybindings help popup
 - `Enter`: play selected track
 
@@ -78,52 +80,50 @@ music_dir = "/home/you/Music/melors"
 
 - `Space`: play/pause
 - `n`: next track
-- `p`: previous track
+- `p`: restart current track (if > 3s elapsed) or previous track
 - `Left` / `Right`: seek -5s / +5s
 - `Shift+Left` / `Shift+Right`: seek -10s / +10s
 - `[` / `]`: volume down/up
+- `m`: toggle mute
 
-### Library
+### Library & Queue
 
-- `s`: search mode (supports `artist:`, `album:`, `fav:` filters and fuzzy search)
-- `r`: rescan music directory
+- `/` or `s`: search mode (supports `artist:`, `album:`, `fav:` filters and fuzzy search; `Enter` plays while keeping results open)
+- `r` / `R`: rescan music directory
 - `f`: toggle favorite on selected track
 - `a`: open playlist picker to add selected (or currently playing) track
+- `w` / `W`: add track to end of queue / queue to play next
+- In `Queue` tab: `d` / `Delete` remove, `J` / `K` move down/up, `C` clear queue
 
 ### Metadata Editing
 
-- `t`: edit selected track metadata (title/artist/album). Saving will also rename filename using `Artist - Title` (or `Title` when artist is empty).
+- `t`: edit selected track metadata (title/artist/album), with an optional toggle to rename the file (`Artist - Title`, or `Title` when artist is empty).
 
 Tag editor:
 
-- `Tab` / `Shift+Tab`: next / previous field
+- `Tab` / `Shift+Tab`: next / previous field (`Title -> Artist -> Album -> File rename`)
+- `Space`: toggle file rename (when focused on the 4th field)
 - `Enter`: save
 - `Esc`: cancel
 
 ### Playlist Quick Flow
 
-1. Press `l` to open playlist mode.
-   Playlist appears inline in the left pane, replacing Library while keeping Now Playing and Visualizer visible.
-   On narrow terminals, playlist view auto-switches to stacked mode for better readability.
-2. Use `Up/Down` to choose playlist or item.
-3. Press `Enter` on a playlist to open it; press `Enter` on `+ New playlist` to name it first, then press `Enter` again to create it.
-4. Press `a` in Library to open playlist picker, then `Enter` on a playlist to add the track. If you choose `+ New playlist`, melors asks for the playlist name first.
+1. Press `3` or `l` to open the `Playlists` tab.
+2. Use `Up`/`Down` or `j`/`k` to choose a playlist or item.
+3. Press `Enter` on a playlist to open it; press `Enter` on `+ New playlist` to name and create it.
+4. Press `a` on any track to open the playlist picker (pre-selects the last used playlist) and `Enter` to add.
 5. Press `d` in items view to remove the selected track from that playlist.
 6. Press `r` in playlists view to rename the selected playlist, then `Enter` to save.
 7. Press `x` in playlists view to open a delete confirmation, then `Enter` or `x` again to confirm.
-8. Press `Esc` in items view to go back to playlists; press `Esc` again to close.
-9. Press `Enter` in items view to play.
-10. Once a playlist is opened for playback, it becomes the current `Up Next` list in the main UI.
+8. Press `Esc` in items view to go back to playlists; press `Esc` again to return to your previous tab.
+9. Press `Enter` in items view to play and set that playlist as the active `Queue`.
 
 ### Playback Modes and Visualizer
 
-- `Alt+0`: visualizer `Off` (low-power mode)
 - `e`: cycle repeat (`Off -> One -> All`)
 - `u`: toggle shuffle
-- `Alt+1`: visualizer `Demo Bars` (lightweight example)
-- `Alt+2`: visualizer `Clock`
-- `Alt+3`: visualizer `CMatrix`
-- `Alt+T`: cycle UI theme (`Neon -> Forest -> Ocean -> Rose -> Cyber -> Lava -> Aurora -> Candy -> Prism -> Scanline`)
+- `v` or `Alt+0..3`: cycle or select visualizer (`Off`, `Spectrum`, `Clock`, `CMatrix`)
+- `T` or `Alt+T`: cycle UI theme (`Neon -> Forest -> Ocean -> Rose -> Cyber -> Lava -> Aurora -> Candy -> Prism -> Scanline`)
 
 ## Project Structure
 
@@ -193,8 +193,8 @@ cargo publish --dry-run
 
 ## Notes
 
-- Visualizer `Alt+1` is currently a deterministic demo-bars mode, not FFT-driven spectrum analysis.
-- Playlist items support play and remove; adding always starts from Library with `a`.
+- Visualizer `Spectrum` (`v` / `Alt+1`) runs background FFT analysis over decoded audio frames via `symphonia`.
+- Playlist items support play and remove; adding starts from any track view with `a`.
 
 - `artifacts/release/checksums-<candidate-id>.txt`
 - `artifacts/release/release-summary-<candidate-id>.md`

@@ -9,11 +9,9 @@ This file documents the keymap currently implemented in `src/ui/input/*`.
 
 ## Global (`all browsing tabs`)
 
-- `Alt+0`: visualizer off (default clean layout)
-- `Alt+1`: visualizer bars
-- `Alt+2`: visualizer clock
-- `Alt+3`: visualizer cmatrix
-- `Alt+T`: cycle theme (`Neon -> Forest -> Ocean -> Rose -> Cyber -> Lava -> Aurora -> Candy -> Prism -> Scanline`)
+- `z`: toggle Zen / Focus mode (`z` or `Esc` to exit)
+- `v` or `Alt+0..3`: cycle or select visualizer (`Off` / `Spectrum` / `Clock` / `CMatrix`)
+- `T` or `Alt+T`: cycle theme (`Neon -> Forest -> Ocean -> Rose -> Cyber -> Lava -> Aurora -> Candy -> Prism -> Scanline`)
 - `?`: toggle keybindings help popup
 
 ## Normal Mode
@@ -49,7 +47,7 @@ This file documents the keymap currently implemented in `src/ui/input/*`.
 - `f`: toggle favorite on selected track
 - `a`: add selected/current track to a playlist (pre-selects last used playlist)
 - `w` / `W`: add selected track to end of queue / queue to play next
-- `t` or `T`: enter tag editor
+- `t`: enter tag editor (includes optional file rename toggle on 4th field)
 
 ### Queue Tab
 
@@ -70,11 +68,12 @@ This file documents the keymap currently implemented in `src/ui/input/*`.
 ## EditTag Mode
 
 - `Esc`: cancel
-- `Tab` / `BackTab`: next / previous field (Title -> Artist -> Album)
+- `Tab` / `BackTab`: next / previous field (`Title -> Artist -> Album -> Rename file`)
+- `Space` / `Left` / `Right` (on `Rename file` field): toggle whether saving renames the file on disk
 - `Enter`: save
-- `Left` / `Right` / `Home` / `End` / `Ctrl+a` / `Ctrl+e`: move text cursor
+- `Left` / `Right` / `Home` / `End` / `Ctrl+a` / `Ctrl+e`: move text cursor (text fields)
 - `Backspace` / `Delete` / `Ctrl+w` / `Ctrl+u`: delete character, word, or before cursor
-- any printable char: insert at cursor in active field
+- any printable char: insert at cursor in active text field
 
 ## Playlists Tab
 

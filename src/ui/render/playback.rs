@@ -1,11 +1,13 @@
 use super::*;
 
-const LIBRARY_STATUS_HINT: &str = "1-4 Tabs · / Search · Space Play · w Queue · ? Help · q Quit";
+const LIBRARY_STATUS_HINT: &str =
+    "1-4 Tabs · / Search · Space Play · z Zen · v Vis · T Theme · ? Help";
 const SEARCH_STATUS_HINT: &str = "Up/Down Move · Enter Play · Esc Close";
 const PLAYLISTS_STATUS_HINT: &str = "Enter Open · r Rename · x Delete · a Add · ? Help · Esc Back";
 const PLAYLIST_ITEMS_STATUS_HINT: &str = "Enter Play · d Remove · w Queue · ? Help · Esc Back";
 const QUEUE_STATUS_HINT: &str = "Enter Play · d Remove · J/K Move · C Clear · ? Help";
-const EDIT_TAG_STATUS_HINT: &str = "Tab/Shift+Tab Field · Enter Save · Esc Cancel";
+const EDIT_TAG_STATUS_HINT: &str =
+    "Tab/Shift+Tab Field · Space Toggle Rename · Enter Save · Esc Cancel";
 
 impl UiState {
     fn statusbar_text(&self) -> String {
@@ -33,15 +35,24 @@ impl UiState {
                 }
             }
             InputMode::EditTag => {
-                let field_name = ["Title", "Artist", "Album"][self.edit_tag_field];
-                let value = crate::ui::input::text::format_with_cursor(
-                    &self.edit_tag_inputs[self.edit_tag_field],
-                    self.edit_tag_cursors[self.edit_tag_field],
-                );
-                format!(
-                    " Edit [{}]: {} | {} ",
-                    field_name, value, EDIT_TAG_STATUS_HINT
-                )
+                if self.edit_tag_field == 3 {
+                    let mode_label = if self.edit_tag_rename_file {
+                        "[x] Rename file"
+                    } else {
+                        "[ ] Keep filename"
+                    };
+                    format!(" Edit [Rename]: {} | {} ", mode_label, EDIT_TAG_STATUS_HINT)
+                } else {
+                    let field_name = ["Title", "Artist", "Album"][self.edit_tag_field];
+                    let value = crate::ui::input::text::format_with_cursor(
+                        &self.edit_tag_inputs[self.edit_tag_field],
+                        self.edit_tag_cursors[self.edit_tag_field],
+                    );
+                    format!(
+                        " Edit [{}]: {} | {} ",
+                        field_name, value, EDIT_TAG_STATUS_HINT
+                    )
+                }
             }
         }
     }
@@ -109,10 +120,11 @@ impl UiState {
         let right_text = format!("{} ", flags.join(" · "));
 
         let total_w = area.width as usize;
-        let right_w = right_text.chars().count();
+        let right_w = unicode_width::UnicodeWidthStr::width(right_text.as_str());
         let max_left = total_w.saturating_sub(right_w + 1);
         let left_fit = Self::truncate_text(&left_text, max_left);
-        let pad = total_w.saturating_sub(left_fit.chars().count() + right_w);
+        let pad = total_w
+            .saturating_sub(unicode_width::UnicodeWidthStr::width(left_fit.as_str()) + right_w);
 
         let title_color = if app.is_actively_playing() {
             self.theme_now_playing_row_color()
@@ -166,7 +178,7 @@ impl UiState {
         };
 
         let total_w = area.width as usize;
-        let time_w = time_label.chars().count();
+        let time_w = unicode_width::UnicodeWidthStr::width(time_label.as_str());
         let bar_w = total_w.saturating_sub(time_w + 2);
         let filled = ((bar_w as f64) * ratio).round() as usize;
         let filled = filled.min(bar_w);
@@ -193,8 +205,8 @@ impl UiState {
 
     pub(super) fn draw_edit_tag_popup(&self, f: &mut ratatui::Frame<'_>) {
         let area = f.area();
-        let popup_width = 56u16.min(area.width.saturating_sub(4));
-        let popup_height = 7u16;
+        let popup_width = 60u16.min(area.width.saturating_sub(4));
+        let popup_height = 8u16;
         let x = area.x + area.width.saturating_sub(popup_width) / 2;
         let y = area.y + area.height.saturating_sub(popup_height) / 2;
         let popup_area = Rect::new(x, y, popup_width, popup_height);
@@ -203,7 +215,7 @@ impl UiState {
         let inactive_color = self.theme_popup_inactive_color();
 
         let field_names = ["Title ", "Artist", "Album "];
-        let lines: Vec<Line<'_>> = (0..3)
+        let mut lines: Vec<Line<'_>> = (0..3)
             .map(|i| {
                 let prefix = if self.edit_tag_field == i { "> " } else { "  " };
                 let value_display = if self.edit_tag_field == i {
@@ -234,12 +246,38 @@ impl UiState {
             })
             .collect();
 
+        let rename_prefix = if self.edit_tag_field == 3 { "> " } else { "  " };
+        let rename_label = if self.edit_tag_rename_file {
+            "[x] Rename file to Artist - Title"
+        } else {
+            "[ ] Keep current filename"
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{}File  : ", rename_prefix),
+                if self.edit_tag_field == 3 {
+                    Style::default()
+                        .fg(active_color)
+                        .bg(popup_bg)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(inactive_color).bg(popup_bg)
+                },
+            ),
+            Span::styled(
+                rename_label,
+                Style::default().fg(self.theme_status_color()).bg(popup_bg),
+            ),
+        ]));
+
         let paragraph = Paragraph::new(lines)
             .block(
                 Block::default()
                     .borders(Borders::ALL)
                     .title(" Edit Tags ")
-                    .title_bottom(" [Tab/Shift+Tab] field  [Enter] save  [Esc] cancel ")
+                    .title_bottom(
+                        " [Tab] field  [Space] toggle rename  [Enter] save  [Esc] cancel ",
+                    )
                     .style(Style::default().bg(popup_bg))
                     .border_style(Style::default().fg(self.theme_popup_border_color())),
             )
@@ -314,9 +352,17 @@ impl UiState {
                 "  Playlists tab   Enter Open · d Remove · r Rename · x Delete",
                 text_style,
             )),
-            Line::from(Span::styled("Appearance", section_style)),
+            Line::from(Span::styled("Appearance & Focus", section_style)),
             Line::from(Span::styled(
-                "  Alt+0..3 / T    Visualizer / Cycle theme    ? Help · q Quit",
+                "  z               Toggle Zen / Focus mode",
+                text_style,
+            )),
+            Line::from(Span::styled(
+                "  v / Alt+0..3    Cycle / Select Visualizer (Spectrum, Clock, CMatrix)",
+                text_style,
+            )),
+            Line::from(Span::styled(
+                "  T / Alt+T       Cycle theme    ? Help · q Quit",
                 text_style,
             )),
         ];

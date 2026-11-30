@@ -7,21 +7,26 @@ impl App {
         title: &str,
         artist: &str,
         album: &str,
+        rename_file: bool,
     ) -> Result<()> {
         let (old_path, new_path) = match self.track_by_id(track_id) {
             Some(t) => {
                 let old_path = t.path.clone();
-                let ext = old_path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                let safe_stem = build_filename_stem(title, artist);
-                let new_filename = if ext.is_empty() {
-                    safe_stem
+                let new_path = if rename_file {
+                    let ext = old_path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                    let safe_stem = build_filename_stem(title, artist);
+                    let new_filename = if ext.is_empty() {
+                        safe_stem
+                    } else {
+                        format!("{}.{}", safe_stem, ext)
+                    };
+                    old_path
+                        .parent()
+                        .unwrap_or(Path::new("."))
+                        .join(&new_filename)
                 } else {
-                    format!("{}.{}", safe_stem, ext)
+                    old_path.clone()
                 };
-                let new_path = old_path
-                    .parent()
-                    .unwrap_or(Path::new("."))
-                    .join(&new_filename);
                 (old_path, new_path)
             }
             None => return Ok(()),

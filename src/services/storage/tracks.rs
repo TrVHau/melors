@@ -203,6 +203,23 @@ impl Storage {
         Ok(())
     }
 
+    /// Return (id, path) for every track whose duration is still NULL in the DB.
+    pub fn load_tracks_with_null_duration(&self) -> Result<Vec<(i64, std::path::PathBuf)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, path FROM tracks WHERE duration IS NULL")?;
+        let rows = stmt.query_map([], |row| {
+            let id: i64 = row.get(0)?;
+            let path: String = row.get(1)?;
+            Ok((id, std::path::PathBuf::from(path)))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     pub fn toggle_favorite(&self, track_id: i64) -> Result<()> {
         self.conn.execute(
             "UPDATE tracks SET favorite = CASE favorite WHEN 0 THEN 1 ELSE 0 END WHERE id=?1",

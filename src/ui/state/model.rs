@@ -138,10 +138,19 @@ impl fmt::Display for UiTheme {
 impl VisualizerMode {
     pub fn from_name(name: &str) -> Self {
         match name.trim().to_ascii_lowercase().as_str() {
-            "cava" | "demo bars" => Self::Cava,
+            "cava" | "demo bars" | "spectrum" => Self::Cava,
             "clock" => Self::Clock,
             "cmatrix" => Self::CMatrix,
             _ => Self::Off,
+        }
+    }
+
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::Off => Self::Cava,
+            Self::Cava => Self::Clock,
+            Self::Clock => Self::CMatrix,
+            Self::CMatrix => Self::Off,
         }
     }
 }
@@ -169,6 +178,7 @@ pub struct UiState {
     pub edit_tag_track_id: Option<i64>,
     pub edit_tag_inputs: [String; 3],
     pub edit_tag_cursors: [usize; 3],
+    pub edit_tag_rename_file: bool,
     pub edit_tag_field: usize,
     pub library_selected: usize,
     pub(crate) library_scroll_offset: usize,
@@ -177,6 +187,7 @@ pub struct UiState {
     pub queue_selected: usize,
     pub(crate) queue_scroll_offset: usize,
     pub(crate) last_library_page_size: usize,
+    pub zen_mode: bool,
     pub help_visible: bool,
     pub status: String,
     pub search_warning: Option<String>,
@@ -218,6 +229,7 @@ impl UiState {
             edit_tag_track_id: None,
             edit_tag_inputs: [String::new(), String::new(), String::new()],
             edit_tag_cursors: [0, 0, 0],
+            edit_tag_rename_file: true,
             edit_tag_field: 0,
             library_selected: 0,
             library_scroll_offset: 0,
@@ -226,6 +238,7 @@ impl UiState {
             queue_selected: 0,
             queue_scroll_offset: 0,
             last_library_page_size: 10,
+            zen_mode: false,
             help_visible: false,
             status: String::from("Ready"),
             search_warning: None,

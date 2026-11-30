@@ -95,6 +95,14 @@ impl Player {
         (self.base_position_secs + elapsed).max(0)
     }
 
+    pub fn current_position_f32(&self) -> f32 {
+        let base = self.base_position_secs.max(0) as f32;
+        if self.paused || self.started_at.is_none() {
+            return base;
+        }
+        base + self.started_at.map_or(0.0, |t| t.elapsed().as_secs_f32())
+    }
+
     pub fn has_active_sink(&self) -> bool {
         self.backend.sink.is_some()
     }
@@ -139,14 +147,17 @@ impl Player {
         (self.volume * 100.0).round() as u8
     }
 
-    #[allow(dead_code)]
+    pub fn has_analysis(&self) -> bool {
+        self.analysis.frames.len() > 1
+    }
+
     pub fn visualizer_levels(&self, bars: usize) -> Vec<(f32, f32)> {
         if bars == 0 || self.analysis.frames.is_empty() {
             return vec![(0.0, 0.0); bars];
         }
 
         let frame_duration = self.analysis.frame_duration_secs.max(0.001);
-        let frame_idx = ((self.current_position_secs().max(0) as f32) / frame_duration) as usize;
+        let frame_idx = (self.current_position_f32().max(0.0) / frame_duration) as usize;
         let frame_idx = frame_idx.min(self.analysis.frames.len().saturating_sub(1));
         let frame = &self.analysis.frames[frame_idx];
 

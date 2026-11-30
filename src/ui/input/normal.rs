@@ -15,6 +15,20 @@ impl UiState {
                 self.status = String::from("Help");
                 Ok(Some(false))
             }
+            KeyCode::Char('v') => {
+                let next = self.visualizer_mode.cycle();
+                self.apply_visualizer_mode(app, next);
+                Ok(Some(false))
+            }
+            KeyCode::Char('T') => {
+                self.apply_next_theme(app);
+                Ok(Some(false))
+            }
+            KeyCode::Char('z') => {
+                self.zen_mode = true;
+                self.status = String::from("Zen mode");
+                Ok(Some(false))
+            }
             KeyCode::Char('1') => {
                 self.switch_tab(app, ActiveTab::Library);
                 self.status = String::from("Library");
@@ -80,7 +94,11 @@ impl UiState {
         }
     }
 
-    fn handle_normal_playback_controls(&mut self, app: &mut App, key: KeyEvent) -> Result<bool> {
+    pub(super) fn handle_normal_playback_controls(
+        &mut self,
+        app: &mut App,
+        key: KeyEvent,
+    ) -> Result<bool> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl {
             return Ok(false);
@@ -189,7 +207,8 @@ impl UiState {
             let title = track.title.clone();
             let artist = track.artist.clone().unwrap_or_default();
             let album = track.album.clone().unwrap_or_default();
-            self.enter_edit_tag_mode(track_id, &title, &artist, &album);
+            let is_mp3 = crate::services::metadata::is_mp3_path(&track.path);
+            self.enter_edit_tag_mode(track_id, &title, &artist, &album, is_mp3);
             self.status = String::from("Edit metadata");
         }
     }
@@ -270,7 +289,7 @@ impl UiState {
                     };
                 }
             }
-            KeyCode::Char('t') | KeyCode::Char('T') => {
+            KeyCode::Char('t') => {
                 self.enter_unified_tag_mode_for_selected_track(app);
             }
             _ => return Ok(false),

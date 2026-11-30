@@ -14,6 +14,11 @@ impl App {
         storage.upsert_tracks(&scan.upserts)?;
         let _removed = storage.prune_missing_tracks(&scan.seen_paths)?;
 
+        // Probe duration for any tracks that are still missing it (e.g. pre-existing DB rows,
+        // VBR MP3s whose ID3 header duration tag was absent).  We only read container headers
+        // so this is fast – typically <1 ms per file on a warm cache.
+        probe_missing_durations_into_storage(&mut storage)?;
+
         let tracks = storage.load_tracks()?;
         let queue = storage.load_queue()?;
         let playlists = storage.list_playlists()?;
@@ -235,4 +240,18 @@ impl App {
         }
         Ok((upserts, removed, warnings))
     }
+}
+
+/// Probe Symphonia metadata for every track whose `duration` column is NULL in the DB.
+/// Only reads container/codec headers (no audio decoding), so this is very fast.
+fn probe_missing_durations_into_storage(
+    storage: &mut crate::services::storage::Storage,
+) -> Result<()> {
+    let missing = storage.load_tracks_with_null_duration()?;
+    for (track_id, path) in missing {
+        if let Some(secs) = crate::services::metadata::probe_duration(&path) {
+            let _ = storage.update_track_duration(track_id, secs);
+        }
+    }
+    Ok(())
 }
