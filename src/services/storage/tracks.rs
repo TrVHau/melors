@@ -114,6 +114,20 @@ impl Storage {
         Ok(tracks)
     }
 
+    pub fn load_track_mtimes(&self) -> Result<HashMap<String, i64>> {
+        let mut stmt = self.conn.prepare("SELECT path, mtime FROM tracks")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
+
+        let mut out = HashMap::new();
+        for row in rows {
+            let (path, mtime) = row?;
+            out.insert(path, mtime);
+        }
+        Ok(out)
+    }
+
     #[allow(dead_code)]
     pub fn search_track_ids_with_filters(
         &self,
@@ -334,6 +348,10 @@ mod tests {
             .search_track_ids_with_filters(Some("radio"), Some("kid"), Some(true))
             .expect("search ids");
         assert_eq!(ids, vec![radiohead_id]);
+
+        let mtimes = storage.load_track_mtimes().expect("load track mtimes");
+        assert_eq!(mtimes.get("/tmp/s1.mp3").copied(), Some(1));
+        assert_eq!(mtimes.get("/tmp/s2.mp3").copied(), Some(1));
 
         drop(storage);
         cleanup_db(&db_path);

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::Result;
@@ -24,7 +24,15 @@ pub struct ScanResult {
     pub warnings: ScanWarningAggregate,
 }
 
+#[allow(dead_code)]
 pub fn scan_music_dir(music_dir: &Path) -> Result<ScanResult> {
+    scan_music_dir_with_known_mtimes(music_dir, &HashMap::new())
+}
+
+pub fn scan_music_dir_with_known_mtimes(
+    music_dir: &Path,
+    known_mtimes: &HashMap<String, i64>,
+) -> Result<ScanResult> {
     if !validate::music_dir_is_scannable(music_dir) {
         return Ok(ScanResult {
             upserts: Vec::new(),
@@ -33,5 +41,5 @@ pub fn scan_music_dir(music_dir: &Path) -> Result<ScanResult> {
         });
     }
 
-    io::scan_entries(music_dir)
+    io::scan_entries(music_dir, known_mtimes)
 }

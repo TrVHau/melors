@@ -109,6 +109,7 @@ impl App {
         self.player.has_active_sink() && !self.player.is_paused()
     }
 
+    #[allow(dead_code)]
     pub fn visualizer_levels(&self, bars: usize) -> Vec<(f32, f32)> {
         self.player.visualizer_levels(bars)
     }

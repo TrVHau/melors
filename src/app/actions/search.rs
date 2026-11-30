@@ -29,6 +29,10 @@ impl App {
         parse_search_orchestration_query(raw_query)
     }
 
+    pub(crate) fn is_valid_favorite_value(raw: &str) -> bool {
+        parse_favorite_value(raw).is_some()
+    }
+
     pub fn search_track_ids_action(&self, raw_query: &str) -> Result<Vec<i64>> {
         let query = parse_search_orchestration_query(raw_query);
         let filters = &query.structured_filters;
@@ -53,14 +57,21 @@ impl App {
 
         let residual = query.residual_term.as_deref().unwrap_or_default();
         if !filters.has_any() {
-            let matcher = SkimMatcherV2::default();
-            let ranked =
-                crate::features::search::search_tracks(&matcher, &self.session.tracks, residual);
+            let ranked = crate::features::search::search_tracks(
+                &self.search_matcher,
+                &self.session.tracks,
+                residual,
+            );
             return Ok(ranked.iter().map(|track| track.id).collect());
         }
 
-        let ranked_ids =
-            rank_filtered_candidates_by_fuzzy(&self.session.tracks, &filtered_ids, residual);
+        let ranked_ids = rank_filtered_candidates_by_fuzzy(
+            &self.search_matcher,
+            &self.session.tracks,
+            &self.session.track_index_by_id,
+            &filtered_ids,
+            residual,
+        );
         Ok(ranked_ids)
     }
 }
@@ -115,7 +126,9 @@ fn parse_favorite_value(raw: &str) -> Option<bool> {
 }
 
 fn rank_filtered_candidates_by_fuzzy(
+    matcher: &SkimMatcherV2,
     tracks: &[Track],
+    track_index_by_id: &HashMap<i64, usize>,
     candidate_ids: &[i64],
     keyword: &str,
 ) -> Vec<i64> {
@@ -123,12 +136,13 @@ fn rank_filtered_candidates_by_fuzzy(
         return candidate_ids.to_vec();
     }
 
-    let matcher = SkimMatcherV2::default();
-    let index: HashMap<i64, &Track> = tracks.iter().map(|track| (track.id, track)).collect();
     let mut scored = Vec::new();
 
     for track_id in candidate_ids {
-        let Some(track) = index.get(track_id).copied() else {
+        let Some(track) = track_index_by_id
+            .get(track_id)
+            .and_then(|idx| tracks.get(*idx))
+        else {
             continue;
         };
 
@@ -209,7 +223,10 @@ mod tests {
             track(3, "Idioteque", Some("Radiohead"), Some("Kid A")),
         ];
         let filtered = vec![1, 3];
-        let ranked = rank_filtered_candidates_by_fuzzy(&tracks, &filtered, "idio");
+        let matcher = SkimMatcherV2::default();
+        let index = App::build_track_index(&tracks);
+        let ranked =
+            rank_filtered_candidates_by_fuzzy(&matcher, &tracks, &index, &filtered, "idio");
         assert_eq!(ranked, vec![3]);
     }
 }

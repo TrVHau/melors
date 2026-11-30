@@ -64,21 +64,12 @@ impl UiState {
         self.draw_primary_panel(f, top[0], app);
         self.draw_now_playing(f, top[1], app);
 
-        if self.mode == InputMode::PlaylistModal {
-            let bottom = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
-                .split(rows[1]);
-            self.draw_progress(f, bottom[0], app);
-            self.draw_visualizer_panel(f, bottom[1], app);
-        } else {
-            let bottom = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([Constraint::Percentage(44), Constraint::Percentage(56)])
-                .split(rows[1]);
-            self.draw_now_playing(f, bottom[0], app);
-            self.draw_progress(f, bottom[1], app);
-        }
+        let bottom = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
+            .split(rows[1]);
+        self.draw_progress(f, bottom[0], app);
+        self.draw_visualizer_panel(f, bottom[1], app);
     }
 
     fn draw_full_layout(&mut self, f: &mut ratatui::Frame<'_>, area: Rect, app: &App) {

@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::Result;
 
 use crate::core::model::{PlaybackState, RepeatMode, Track};
-use crate::services::scanner::scan_music_dir;
+use crate::services::scanner::scan_music_dir_with_known_mtimes;
 use crate::ui;
 
 use super::App;

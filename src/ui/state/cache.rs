@@ -23,7 +23,7 @@ impl UiState {
             .copied()
     }
 
-    pub fn library_rows_for_width(&mut self, app: &App, width: usize) -> &[String] {
+    pub fn ensure_library_rows_for_width(&mut self, app: &App, width: usize) -> usize {
         self.refresh_library_cache(app);
         if self.library_render_width != width
             || self.library_cached_render_rows.len() != self.library_cached_rows.len()
@@ -35,7 +35,38 @@ impl UiState {
                 .collect();
             self.library_render_width = width;
         }
+        self.library_cached_render_rows.len()
+    }
+
+    #[allow(dead_code)]
+    pub fn library_rows_for_width(&mut self, app: &App, width: usize) -> &[String] {
+        self.ensure_library_rows_for_width(app, width);
         &self.library_cached_render_rows
+    }
+
+    pub(crate) fn library_viewport_range(
+        &mut self,
+        rows_len: usize,
+        viewport_height: usize,
+    ) -> (usize, usize) {
+        if rows_len == 0 || viewport_height == 0 {
+            self.library_scroll_offset = 0;
+            return (0, 0);
+        }
+
+        let selected = self.library_selected.min(rows_len - 1);
+        let max_offset = rows_len.saturating_sub(viewport_height);
+        let mut offset = self.library_scroll_offset.min(max_offset);
+
+        if selected < offset {
+            offset = selected;
+        } else if selected >= offset + viewport_height {
+            offset = selected + 1 - viewport_height;
+        }
+
+        self.library_scroll_offset = offset;
+        let end = (offset + viewport_height).min(rows_len);
+        (offset, end)
     }
 
     pub(super) fn refresh_library_cache(&mut self, app: &App) {
@@ -114,6 +145,7 @@ impl UiState {
         self.library_cache_tracks_version = 0;
         self.library_cache_query.clear();
         self.library_cache_current_track_id = None;
+        self.library_scroll_offset = 0;
         self.library_cached_track_ids.clear();
         self.library_cached_rows.clear();
         self.library_render_width = 0;
@@ -158,5 +190,26 @@ impl UiState {
             out.push_str(&" ".repeat(width - used));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_viewport_range_tracks_selection_window() {
+        let mut state = UiState::new();
+        assert_eq!(state.library_viewport_range(0, 10), (0, 0));
+        assert_eq!(state.library_viewport_range(50, 0), (0, 0));
+
+        state.library_selected = 15;
+        assert_eq!(state.library_viewport_range(50, 10), (6, 16));
+
+        state.library_selected = 10;
+        assert_eq!(state.library_viewport_range(50, 10), (6, 16));
+
+        state.library_selected = 3;
+        assert_eq!(state.library_viewport_range(50, 10), (3, 13));
     }
 }

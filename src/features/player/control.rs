@@ -110,6 +110,7 @@ impl Player {
         (self.volume * 100.0).round() as u8
     }
 
+    #[allow(dead_code)]
     pub fn visualizer_levels(&self, bars: usize) -> Vec<(f32, f32)> {
         if bars == 0 || self.analysis.frames.is_empty() {
             return vec![(0.0, 0.0); bars];
@@ -154,6 +155,17 @@ impl Player {
         }
 
         self.try_start_analysis_jobs();
+    }
+
+    pub fn update_current_path(&mut self, old_path: &Path, new_path: &Path) {
+        if self.current_path.as_deref() == Some(old_path) {
+            self.current_path = Some(new_path.to_path_buf());
+        }
+        if let Some(key) = self.current_analysis_key.as_mut()
+            && key.path == old_path
+        {
+            key.path = new_path.to_path_buf();
+        }
     }
 
     pub fn stop(&mut self) {

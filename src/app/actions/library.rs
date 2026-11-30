@@ -3,8 +3,14 @@ use super::*;
 impl App {
     pub fn toggle_favorite(&mut self, track_id: i64) -> Result<()> {
         self.storage.toggle_favorite(track_id)?;
-        self.reload_session_state()?;
-        Ok(())
+        if let Some(&idx) = self.session.track_index_by_id.get(&track_id)
+            && let Some(track) = self.session.tracks.get_mut(idx)
+        {
+            track.favorite = !track.favorite;
+            self.session.tracks_version = self.session.tracks_version.saturating_add(1);
+            return Ok(());
+        }
+        self.reload_session_state()
     }
 
     pub fn current_track(&self) -> Option<&Track> {

@@ -4,6 +4,7 @@ use crate::core::model::PlaybackState;
 use crate::features::player::Player;
 use crate::services::scanner::{ScanResult, WatcherEventBatch};
 use crate::services::storage::Storage;
+use fuzzy_matcher::skim::SkimMatcherV2;
 use std::collections::HashSet;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
@@ -16,6 +17,7 @@ pub struct App {
     pub(crate) storage: Storage,
     pub(crate) player: Player,
     pub(crate) session: AppSession,
+    pub(crate) search_matcher: SkimMatcherV2,
     pub(crate) playback_state_dirty: bool,
     pub(crate) last_persisted_playback_state: Option<PlaybackState>,
     pub(crate) last_persisted_at: Option<Instant>,

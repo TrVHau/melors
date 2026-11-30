@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -13,7 +13,10 @@ use super::ScanResult;
 use super::ScanWarningAggregate;
 use super::validate;
 
-pub(super) fn scan_entries(music_dir: &Path) -> Result<ScanResult> {
+pub(super) fn scan_entries(
+    music_dir: &Path,
+    known_mtimes: &HashMap<String, i64>,
+) -> Result<ScanResult> {
     let mut upserts = Vec::new();
     let mut seen_paths = HashSet::new();
     let mut warnings = ScanWarningAggregate::default();
@@ -32,10 +35,19 @@ pub(super) fn scan_entries(music_dir: &Path) -> Result<ScanResult> {
         let path_text = canonical.to_string_lossy().to_string();
         seen_paths.insert(path_text.clone());
 
-        match build_track_input(canonical) {
-            Ok(input) => upserts.push(input),
-            Err(err) => record_warning(&mut warnings, &path_text, &err),
+        let mtime = match modified_unix_secs(&canonical) {
+            Ok(mtime) => mtime,
+            Err(err) => {
+                record_warning(&mut warnings, &path_text, &err.to_string());
+                continue;
+            }
+        };
+
+        if known_mtimes.get(&path_text).copied() == Some(mtime) {
+            continue;
         }
+
+        upserts.push(build_track_input_with_mtime(canonical, mtime));
     }
 
     Ok(ScanResult {
@@ -59,17 +71,22 @@ fn modified_unix_secs(path: &Path) -> Result<i64> {
     Ok(mtime)
 }
 
-fn build_track_input(path: PathBuf) -> std::result::Result<TrackInput, String> {
-    let mtime = modified_unix_secs(&path).map_err(|e| e.to_string())?;
+fn build_track_input_with_mtime(path: PathBuf, mtime: i64) -> TrackInput {
     let tag = metadata::read_metadata(&path);
-    Ok(TrackInput {
+    TrackInput {
         path,
         mtime,
         title: tag.title,
         artist: tag.artist,
         album: tag.album,
         duration_secs: tag.duration_secs,
-    })
+    }
+}
+
+#[cfg(test)]
+fn build_track_input(path: PathBuf) -> std::result::Result<TrackInput, String> {
+    let mtime = modified_unix_secs(&path).map_err(|e| e.to_string())?;
+    Ok(build_track_input_with_mtime(path, mtime))
 }
 
 fn record_warning(warnings: &mut ScanWarningAggregate, path_text: &str, err: &str) {
@@ -121,5 +138,35 @@ mod tests {
         }
         assert_eq!(warnings.failed_files, 8);
         assert_eq!(warnings.failed_paths_sample.len(), 5);
+    }
+
+    #[test]
+    fn scan_entries_skips_unchanged_mtime_and_keeps_seen_paths() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("melors-scan-mtime-test-{unique}"));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let track_path = dir.join("song.mp3");
+        std::fs::write(&track_path, b"mp3-placeholder").expect("write temp file");
+
+        let first = scan_entries(&dir, &HashMap::new()).expect("initial scan");
+        assert_eq!(first.upserts.len(), 1);
+        assert_eq!(first.seen_paths.len(), 1);
+
+        let canonical_key = first.upserts[0].path.to_string_lossy().to_string();
+        let mut known_mtimes = HashMap::new();
+        known_mtimes.insert(canonical_key.clone(), first.upserts[0].mtime);
+
+        let second = scan_entries(&dir, &known_mtimes).expect("incremental scan");
+        assert!(second.upserts.is_empty());
+        assert!(second.seen_paths.contains(&canonical_key));
+
+        known_mtimes.insert(canonical_key, first.upserts[0].mtime.saturating_sub(1));
+        let third = scan_entries(&dir, &known_mtimes).expect("changed mtime scan");
+        assert_eq!(third.upserts.len(), 1);
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

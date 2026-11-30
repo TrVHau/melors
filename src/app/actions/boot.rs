@@ -9,7 +9,8 @@ impl App {
         let mut storage = crate::services::storage::Storage::open(&config.db_path)?;
 
         // Boot-time scan keeps DB consistent with file system before UI starts.
-        let scan = scan_music_dir(&config.music_dir)?;
+        let known_mtimes = storage.load_track_mtimes()?;
+        let scan = scan_music_dir_with_known_mtimes(&config.music_dir, &known_mtimes)?;
         storage.upsert_tracks(&scan.upserts)?;
         let _removed = storage.prune_missing_tracks(&scan.seen_paths)?;
 
@@ -37,6 +38,7 @@ impl App {
                 active_playlist_name: None,
                 playback_state,
             },
+            search_matcher: fuzzy_matcher::skim::SkimMatcherV2::default(),
             playback_state_dirty: false,
             last_persisted_playback_state: None,
             last_persisted_at: None,
@@ -79,9 +81,16 @@ impl App {
 
     fn spawn_scan_worker(&mut self) {
         let music_dir = self.config.music_dir.clone();
+        let known_mtimes: HashMap<String, i64> = self
+            .session
+            .tracks
+            .iter()
+            .map(|track| (track.path.to_string_lossy().to_string(), track.mtime))
+            .collect();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let result = scan_music_dir(&music_dir).map_err(|e| e.to_string());
+            let result = scan_music_dir_with_known_mtimes(&music_dir, &known_mtimes)
+                .map_err(|e| e.to_string());
             let _ = tx.send(result);
         });
         self.scan_rx = Some(rx);

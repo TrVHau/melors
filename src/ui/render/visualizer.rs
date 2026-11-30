@@ -36,7 +36,6 @@ impl UiState {
         area: Rect,
         app: &App,
     ) {
-        let _ = app.visualizer_levels(1);
         let inner = self.visualizer_inner(area);
         let width = inner.width.max(1) as usize;
         let height = inner.height.max(1) as usize;

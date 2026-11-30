@@ -232,14 +232,25 @@ impl UiState {
         Ok(())
     }
 
+    pub(crate) fn step_edit_tag_field(&mut self, forward: bool) {
+        self.edit_tag_field = if forward {
+            (self.edit_tag_field + 1) % 3
+        } else {
+            (self.edit_tag_field + 2) % 3
+        };
+    }
+
     pub(super) fn handle_edit_tag_input(&mut self, app: &mut App, key: KeyEvent) -> Result<bool> {
         match key.code {
             KeyCode::Esc => {
                 self.exit_edit_tag_mode();
                 self.status = String::from("Edit tags cancelled");
             }
-            KeyCode::Tab | KeyCode::BackTab => {
-                self.edit_tag_field = (self.edit_tag_field + 1) % 3;
+            KeyCode::Tab => {
+                self.step_edit_tag_field(true);
+            }
+            KeyCode::BackTab => {
+                self.step_edit_tag_field(false);
             }
             KeyCode::Enter => {
                 if let Some(track_id) = self.edit_tag_track_id {
@@ -266,10 +277,8 @@ impl UiState {
             KeyCode::Backspace => {
                 self.edit_tag_inputs[self.edit_tag_field].pop();
             }
-            KeyCode::Char(c) => {
-                if Self::accepts_plain_text(key) {
-                    self.edit_tag_inputs[self.edit_tag_field].push(c);
-                }
+            KeyCode::Char(c) if Self::accepts_plain_text(key) => {
+                self.edit_tag_inputs[self.edit_tag_field].push(c);
             }
             _ => {}
         }
@@ -294,12 +303,10 @@ impl UiState {
             }
             KeyCode::Down => self.move_selection(app, 1),
             KeyCode::Up => self.move_selection(app, -1),
-            KeyCode::Char(c) => {
-                if Self::accepts_plain_text(key) {
-                    self.search_input.push(c);
-                    self.library_selected = 0;
-                    self.search_warning = Self::search_warning_for_query(&self.search_input);
-                }
+            KeyCode::Char(c) if Self::accepts_plain_text(key) => {
+                self.search_input.push(c);
+                self.library_selected = 0;
+                self.search_warning = Self::search_warning_for_query(&self.search_input);
             }
             _ => {}
         }
@@ -414,9 +421,7 @@ impl UiState {
             match key.as_str() {
                 "artist" | "album" => {}
                 "fav" | "favorite" => {
-                    let v = value.to_ascii_lowercase();
-                    let valid = matches!(v.as_str(), "1" | "0" | "true" | "false" | "yes" | "no");
-                    if !valid {
+                    if !App::is_valid_favorite_value(value) {
                         return Some(format!(
                             "Invalid favorite filter `{}`; using fallback search",
                             token
@@ -457,6 +462,21 @@ mod tests {
     fn search_warning_none_for_supported_filters() {
         let warning = UiState::search_warning_for_query("artist:radiohead album:kid fav:true");
         assert!(warning.is_none());
+        assert!(UiState::search_warning_for_query("fav:y fav:off").is_none());
+    }
+
+    #[test]
+    fn edit_tag_field_steps_forward_and_backward() {
+        let mut state = UiState::new();
+        assert_eq!(state.edit_tag_field, 0);
+        state.step_edit_tag_field(false);
+        assert_eq!(state.edit_tag_field, 2);
+        state.step_edit_tag_field(false);
+        assert_eq!(state.edit_tag_field, 1);
+        state.step_edit_tag_field(true);
+        assert_eq!(state.edit_tag_field, 2);
+        state.step_edit_tag_field(true);
+        assert_eq!(state.edit_tag_field, 0);
     }
 
     #[test]

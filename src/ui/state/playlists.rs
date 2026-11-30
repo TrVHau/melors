@@ -98,6 +98,7 @@ impl UiState {
         if self
             .playlist_action_latency_samples
             .is_multiple_of(LATENCY_LOG_SAMPLE_WINDOW)
+            && std::env::var_os("MELORS_UI_LATENCY_LOG").is_some()
         {
             let avg = self.playlist_action_latency_total_micros
                 / self.playlist_action_latency_samples as u128;

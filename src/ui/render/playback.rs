@@ -79,7 +79,16 @@ impl UiState {
     fn statusbar_text(&self) -> String {
         match self.mode {
             InputMode::Normal => format!(" {} | {} ", self.status, NORMAL_STATUS_HINT),
-            InputMode::Search => format!(" /{}_ | {} ", self.search_input, SEARCH_STATUS_HINT),
+            InputMode::Search => {
+                if let Some(warning) = &self.search_warning {
+                    format!(
+                        " /{}_ | ! {} | {} ",
+                        self.search_input, warning, SEARCH_STATUS_HINT
+                    )
+                } else {
+                    format!(" /{}_ | {} ", self.search_input, SEARCH_STATUS_HINT)
+                }
+            }
             InputMode::PlaylistModal => {
                 format!(" {} | {} ", self.status, PLAYLIST_STATUS_HINT)
             }
@@ -214,11 +223,13 @@ impl UiState {
     }
 
     pub(super) fn draw_statusbar(&self, f: &mut ratatui::Frame<'_>, area: Rect) {
-        let p = Paragraph::new(self.statusbar_text()).style(
-            Style::default()
-                .fg(self.theme_status_color())
-                .bg(self.theme_panel_alt_bg_color()),
-        );
+        let fg = if self.mode == InputMode::Search && self.search_warning.is_some() {
+            self.theme_modal_warning_color()
+        } else {
+            self.theme_status_color()
+        };
+        let p = Paragraph::new(self.statusbar_text())
+            .style(Style::default().fg(fg).bg(self.theme_panel_alt_bg_color()));
         f.render_widget(p, area);
     }
 

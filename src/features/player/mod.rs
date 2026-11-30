@@ -54,13 +54,11 @@ struct Backend {
 
 impl Player {
     pub fn new() -> Result<Self> {
-        let stream = DeviceSinkBuilder::open_default_sink().context("failed to init audio output")?;
+        let stream =
+            DeviceSinkBuilder::open_default_sink().context("failed to init audio output")?;
         let (analysis_tx, analysis_rx) = mpsc::channel();
         Ok(Self {
-            backend: Backend {
-                stream,
-                sink: None,
-            },
+            backend: Backend { stream, sink: None },
             current_path: None,
             current_mtime: None,
             base_position_secs: 0,

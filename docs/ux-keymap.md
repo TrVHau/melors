@@ -56,7 +56,7 @@ This file documents the keymap currently implemented in `src/ui/input/*`.
 ## EditTag Mode
 
 - `Esc`: cancel
-- `Tab` / `BackTab`: next field (Title -> Artist -> Album)
+- `Tab` / `BackTab`: next / previous field (Title -> Artist -> Album)
 - `Enter`: save
 - `Backspace`: delete character
 - any printable char: append to active field

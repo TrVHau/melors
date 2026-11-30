@@ -28,10 +28,11 @@ impl App {
         };
 
         if new_path != old_path {
+            ensure_rename_target_available(&old_path, &new_path)?;
             std::fs::rename(&old_path, &new_path)?;
         }
 
-        crate::services::metadata::write_tag(
+        if let Err(err) = crate::services::metadata::write_tag(
             &new_path,
             title,
             if artist.is_empty() {
@@ -40,12 +41,55 @@ impl App {
                 Some(artist)
             },
             if album.is_empty() { None } else { Some(album) },
-        )?;
+        ) {
+            if new_path != old_path {
+                let _ = std::fs::rename(&new_path, &old_path);
+            }
+            return Err(err);
+        }
+
+        if self.session.playback_state.current_track_id == Some(track_id) && new_path != old_path {
+            self.player.update_current_path(&old_path, &new_path);
+        }
+
         self.storage
             .rename_track(track_id, title, &new_path.to_string_lossy())?;
         self.storage.rename_artist(track_id, artist)?;
         self.storage.rename_album(track_id, album)?;
         self.reload_session_state()
+    }
+}
+
+fn ensure_rename_target_available(old_path: &Path, new_path: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(new_path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err.into()),
+        Ok(new_meta) => {
+            if is_same_file_path(old_path, new_path, &new_meta) {
+                Ok(())
+            } else {
+                anyhow::bail!("target file already exists: {}", new_path.display())
+            }
+        }
+    }
+}
+
+fn is_same_file_path(old_path: &Path, new_path: &Path, new_meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Ok(old_meta) = std::fs::symlink_metadata(old_path) {
+            return (old_meta.dev(), old_meta.ino()) == (new_meta.dev(), new_meta.ino());
+        }
+        let _ = new_path;
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = new_meta;
+        old_path
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&new_path.to_string_lossy())
     }
 }
 
@@ -85,7 +129,9 @@ fn build_filename_stem(title: &str, artist: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_filename_stem, sanitize_filename_part};
+    use super::{build_filename_stem, ensure_rename_target_available, sanitize_filename_part};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn sanitize_filename_part_replaces_invalid_chars() {
@@ -103,5 +149,28 @@ mod tests {
     fn build_filename_stem_falls_back_when_empty() {
         let value = build_filename_stem("...   ", "");
         assert_eq!(value, "untitled");
+    }
+
+    #[test]
+    fn ensure_rename_target_available_rejects_existing_different_file() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("melors-rename-test-{unique}"));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let old_path = dir.join("old.mp3");
+        let existing_path = dir.join("existing.mp3");
+        let free_path = dir.join("free.mp3");
+        fs::write(&old_path, b"old").expect("write old");
+        fs::write(&existing_path, b"existing").expect("write existing");
+
+        assert!(ensure_rename_target_available(&old_path, &free_path).is_ok());
+        assert!(ensure_rename_target_available(&old_path, &old_path).is_ok());
+        let err = ensure_rename_target_available(&old_path, &existing_path)
+            .expect_err("must reject overwriting existing file");
+        assert!(err.to_string().contains("already exists"));
+
+        let _ = fs::remove_dir_all(dir);
     }
 }
